@@ -5,10 +5,12 @@ using CrossChat.Integrations.Enums;
 using CrossChat.Integrations.Interfaces;
 using CrossChat.Integrations.Interfaces.Google;
 using CrossChat.Worker.Contracts;
+using CrossChat.Worker.Jobs;
 using MassTransit;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
+using Quartz;
 using StackExchange.Redis;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
@@ -34,6 +36,8 @@ namespace CrossChat.Controllers
 		private readonly IConnectionMultiplexer _redis;
 		private readonly IInboxService _inboxService;
 		private readonly IPublishEndpoint _publishEndpoint;
+		private readonly ISchedulerFactory _schedulerFactory;
+		private readonly IConfiguration _configuration;
 
 		public TelegramSystemWebhookController(
 			AppDbContext db,
@@ -45,7 +49,9 @@ namespace CrossChat.Controllers
 			IGoogleDriveUploader googleDriveUploader,
 			IConnectionMultiplexer redis,
 			IInboxService inboxService,
-			IPublishEndpoint publishEndpoint)
+			IPublishEndpoint publishEndpoint,
+			ISchedulerFactory schedulerFactory,
+			IConfiguration configuration)
 		{
 			_db = db;
 			_cache = cache;
@@ -57,6 +63,8 @@ namespace CrossChat.Controllers
 			_redis = redis;
 			_inboxService = inboxService;
 			_publishEndpoint = publishEndpoint;
+			_schedulerFactory = schedulerFactory;
+			_configuration = configuration;
 		}
 
 		public async Task RunLocalBotListener()
@@ -172,6 +180,20 @@ namespace CrossChat.Controllers
 								"⚠️ <b>Ссылка привязки устарела или недействительна.</b>\n\nПожалуйста, сгенерируйте новую ссылку в личном кабинете на сайте.");
 							return Ok();
 						}
+					}
+
+					if (text == "/stats")
+					{
+						var adminIdStr = _configuration["TELEGRAM_ADMIN_ID"] ?? Environment.GetEnvironmentVariable("TELEGRAM_ADMIN_ID");
+						if (long.TryParse(adminIdStr, out var adminId) && tgUserId == adminId)
+						{
+							await SendBotMessageAsync(tgUserId, "⏳ Запускаю сбор статистики БД и Render...");
+
+							var scheduler = await _schedulerFactory.GetScheduler();
+							var data = new JobDataMap { { "force", true } };
+							await scheduler.TriggerJob(new JobKey(nameof(WeeklySystemStatsJob)), data);
+						}
+						return Ok();
 					}
 				}
 

@@ -2,6 +2,7 @@ using CrossChat.Integrations.Enums;
 using CrossChat.Integrations.Interfaces;
 using CrossChat.Integrations.Models.Site;
 using CrossChat.Integrations.Services;
+using CrossChat.Integrations.Services.Render;
 using CrossChat.Integrations.Services.Telegram;
 using CrossChat.Worker.Consumers.BlueSky;
 using CrossChat.Worker.Consumers.Facebook.Comments;
@@ -128,6 +129,12 @@ namespace CrossChat.Worker
 				PooledConnectionLifetime = TimeSpan.FromMinutes(2),
 				// Не ждём бесконечно на установке TCP/TLS-соединения
 				ConnectTimeout = TimeSpan.FromSeconds(5)
+			});
+
+			services.AddHttpClient<IRenderApiService, RenderApiService>(client =>
+			{
+				client.BaseAddress = new Uri("https://api.render.com/v1/");
+				client.Timeout = TimeSpan.FromSeconds(20);
 			});
 		}
 	}

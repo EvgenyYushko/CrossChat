@@ -218,12 +218,12 @@ builder.Services.AddQuartz(q =>
 		.WithIdentity($"{nameof(BlueSkyHashtagEngagementJob)}-Trigger")
 		.WithSimpleSchedule(x => x.WithIntervalInHours(1).RepeatForever()));
 
-	// 14. Мониторинг размера базы данных (каждое 1-е число месяца в 04:00 утра)
-	var dbStatsKey = new JobKey(nameof(DatabaseStatsJob));
-	q.AddJob<DatabaseStatsJob>(opts => opts.WithIdentity(dbStatsKey));
+	// 14. Еженедельный отчёт по БД и инфраструктуре Render (каждый понедельник в 07:10 UTC / 10:10 Минск)
+	var statsJobKey = new JobKey(nameof(WeeklySystemStatsJob));
+	q.AddJob<WeeklySystemStatsJob>(opts => opts.WithIdentity(statsJobKey));
 	q.AddTrigger(opts => opts
-		.ForJob(dbStatsKey)
-		.WithIdentity($"{nameof(DatabaseStatsJob)}-Trigger")
+		.ForJob(statsJobKey)
+		.WithIdentity($"{nameof(WeeklySystemStatsJob)}-Trigger")
 		.WithCronSchedule("0 10 7 ? * MON"));
 });
 builder.Services.AddQuartzHostedService(q => q.WaitForJobsToComplete = true);
@@ -308,9 +308,9 @@ builder.Services.AddSession(options =>
 // 🚀 НАСТРОЙКА SIGNALR: Пинг каждые 5 секунд спасает от таймаута Render (код 1006)
 builder.Services.AddSignalR(options =>
 {
-    options.KeepAliveInterval = TimeSpan.FromSeconds(5);      // Шлем пинг каждые 5 сек
-    options.ClientTimeoutInterval = TimeSpan.FromSeconds(30); // Ждем ответ до 30 сек
-    options.EnableDetailedErrors = true;
+	options.KeepAliveInterval = TimeSpan.FromSeconds(5);      // Шлем пинг каждые 5 сек
+	options.ClientTimeoutInterval = TimeSpan.FromSeconds(30); // Ждем ответ до 30 сек
+	options.EnableDetailedErrors = true;
 });
 
 // Регистрируем наш сервис логирования как Singleton
@@ -346,7 +346,7 @@ builder.Services.AddTransient<IEmailService, EmailService>();
 // Запрещаем падению фоновых сервисов (Telegram/Quartz) убивать весь веб-сервер:
 builder.Services.Configure<HostOptions>(options =>
 {
-    options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
+	options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
 });
 
 var app = builder.Build();
