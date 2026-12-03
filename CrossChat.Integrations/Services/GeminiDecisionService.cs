@@ -256,6 +256,120 @@ namespace CrossChat.Integrations.Services
 			return result;
 		}
 
+		public async Task<CommentLanguageDecisionResult> EvaluateCommentLanguageAsync(string commentText, CancellationToken ct = default)
+		{
+			var sw = Stopwatch.StartNew();
+			var result = new CommentLanguageDecisionResult();
+
+			if (string.IsNullOrWhiteSpace(commentText))
+				return result;
+
+			// Быстрая отсечка: если нет ни одной буквы (только эмодзи/цифры/символы) — сразу английский за 0 мс!
+			if (!System.Text.RegularExpressions.Regex.IsMatch(commentText, @"\p{L}"))
+			{
+				sw.Stop();
+				result.IsSuccess = true;
+				result.IsRussian = false;
+				result.IsRussianProb = 0.0;
+				result.ElapsedMs = sw.ElapsedMilliseconds;
+				return result;
+			}
+
+			// Фоллбэк на случай недоступности API: наличие кириллицы
+			bool fallbackIsRussian = System.Text.RegularExpressions.Regex.IsMatch(commentText, @"[а-яА-ЯёЁ]");
+			result.IsRussian = fallbackIsRussian;
+
+			if (string.IsNullOrWhiteSpace(_apiKey))
+			{
+				result.ErrorMessage = "Missing API key";
+				return result;
+			}
+
+			var payload = new
+			{
+				model = "gemini-decision-1",
+				input = commentText,
+				questions = new
+				{
+					is_russian = new
+					{
+						type = "noul",
+						instructions = "Is this social media comment written in the Russian language (including Cyrillic Russian or Russian written in Latin transliteration like 'privet', 'krasotka', 'spasibo')? " +
+									   "Answer TRUE ONLY if the language is Russian. " +
+									   "Answer FALSE for English, Ukrainian, Belarusian, Spanish, or any other language, as well as emoji-only or symbol-only comments."
+					}
+				}
+			};
+
+			for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+			{
+				using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+				attemptCts.CancelAfter(AttemptTimeout);
+
+				try
+				{
+					using var req = new HttpRequestMessage(HttpMethod.Post, "v1beta/decisions");
+					req.Headers.Add("x-goog-api-key", _apiKey);
+					req.Content = JsonContent.Create(payload);
+
+					using var resp = await _httpClient.SendAsync(req, attemptCts.Token);
+
+					if (!resp.IsSuccessStatusCode)
+					{
+						if (((int)resp.StatusCode >= 500 || resp.StatusCode == HttpStatusCode.TooManyRequests) && attempt < MaxAttempts)
+						{
+							await Task.Delay(200, ct);
+							continue;
+						}
+
+						sw.Stop();
+						result.ElapsedMs = sw.ElapsedMilliseconds;
+						result.ErrorMessage = $"HTTP {(int)resp.StatusCode}";
+						return result;
+					}
+
+					var apiResp = await resp.Content.ReadFromJsonAsync<DecisionsApiResponse>(cancellationToken: attemptCts.Token);
+					sw.Stop();
+					result.ElapsedMs = sw.ElapsedMilliseconds;
+
+					if (apiResp?.Answers != null && apiResp.Answers.TryGetValue("is_russian", out var ans))
+					{
+						result.IsRussianProb = ans.Noul ?? (fallbackIsRussian ? 1.0 : 0.0);
+						result.IsRussian = result.IsRussianProb >= 0.60;
+						result.InputTokens = apiResp.Usage?.TotalInputTokens ?? 0;
+						result.IsSuccess = true;
+					}
+
+					return result;
+				}
+				catch (OperationCanceledException) when (ct.IsCancellationRequested)
+				{
+					sw.Stop();
+					result.ElapsedMs = sw.ElapsedMilliseconds;
+					result.ErrorMessage = "Canceled";
+					return result;
+				}
+				catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException)
+				{
+					if (attempt < MaxAttempts)
+					{
+						await Task.Delay(100, ct);
+						continue;
+					}
+					result.ErrorMessage = ex.Message;
+				}
+				catch (Exception ex)
+				{
+					result.ErrorMessage = ex.Message;
+					break;
+				}
+			}
+
+			sw.Stop();
+			result.ElapsedMs = sw.ElapsedMilliseconds;
+			return result;
+		}
+
 		private class DecisionsApiResponse
 		{
 			[JsonPropertyName("answers")]

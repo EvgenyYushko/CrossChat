@@ -728,6 +728,9 @@ namespace CrossChat.Data.Migrations
                     b.Property<string>("CommentTemplates")
                         .HasColumnType("text");
 
+                    b.Property<string>("CommentTemplatesEn")
+                        .HasColumnType("text");
+
                     b.Property<string>("DailyLimitPrompt")
                         .HasColumnType("text")
                         .HasColumnName("DailyLimitMessage");

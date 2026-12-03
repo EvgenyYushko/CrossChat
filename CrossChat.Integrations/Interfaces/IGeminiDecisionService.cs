@@ -6,6 +6,8 @@ namespace CrossChat.Integrations.Interfaces
 				string conversationTranscript,
 				CancellationToken ct = default,
 				IReadOnlyList<MediaCategoryPromptOption>? mediaCategories = null);
+
+		Task<CommentLanguageDecisionResult> EvaluateCommentLanguageAsync(string commentText, CancellationToken ct = default);
 	}
 
 	public class MediaCategoryPromptOption
@@ -44,5 +46,15 @@ namespace CrossChat.Integrations.Interfaces
 		public double WantsMediaProb { get; set; } = 0.0;
 		public double WantsMediaConfidence { get; set; } = 1.0;
 		public Dictionary<int, double> MediaCategoryProbs { get; set; } = new();
+	}
+
+	public class CommentLanguageDecisionResult
+	{
+		public bool IsSuccess { get; set; }
+		public bool IsRussian { get; set; }
+		public double IsRussianProb { get; set; }
+		public int InputTokens { get; set; }
+		public long ElapsedMs { get; set; }
+		public string? ErrorMessage { get; set; }
 	}
 }

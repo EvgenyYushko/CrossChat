@@ -164,7 +164,8 @@ namespace CrossChat.Controllers
 			string? commentTemplates,
 			bool isAutoMediaEnabled,
 			int botFilterMode = 0,
-			string? botWhitelist = null
+			string? botWhitelist = null,
+			string? commentTemplatesEn = null
 			)
 		{
 			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -217,6 +218,7 @@ namespace CrossChat.Controllers
 
 				settings.CommentReplyMode = commentReplyMode > 0 ? commentReplyMode : 2;
 				settings.CommentTemplates = commentTemplates;
+				settings.CommentTemplatesEn = commentTemplatesEn;
 
 				var reactionList = allowedReactions?.EnumerateRunes()
 					.Select(r => r.ToString())

@@ -17,6 +17,7 @@ namespace CrossChat.Worker.Consumers.Instagram.Comments
 		private readonly IInstagramService _instaService;
 		private readonly IAiService _aiService;
 		private readonly IInstagramConsole _console;
+		private readonly IGeminiDecisionService _decisionService;
 		private readonly IDatabase _redis;
 
 		public CommentConsumer(
@@ -25,13 +26,15 @@ namespace CrossChat.Worker.Consumers.Instagram.Comments
 			IInstagramService instaService,
 			IAiService aiService,
 			IConnectionMultiplexer redis,
-			IInstagramConsole console)
+			IInstagramConsole console,
+			IGeminiDecisionService decisionService)
 		{
 			_logger = logger;
 			_db = db;
 			_instaService = instaService;
 			_aiService = aiService;
 			_console = console;
+			_decisionService = decisionService;
 			_redis = redis.GetDatabase();
 		}
 
@@ -102,11 +105,10 @@ namespace CrossChat.Worker.Consumers.Instagram.Comments
 			{
 				await _console.Log($"Обработка комментария от @{msg.Username}: '{msg.Text}' (Режим: {replyMode})", settings.UserId, settings.Id);
 
-				// === 1. ТОЛЬКО ШАБЛОНЫ (Spintax + Human Salt) ===
+				// === 1. ТОЛЬКО ШАБЛОНЫ (Spintax + выбор языка через Decision 1) ===
 				if (replyMode == 2)
 				{
-					replyText = InstagramCommentEngine.GetRandomTemplate(settings.CommentTemplates);
-					_logger.LogInformation("[Comment] Сформирован шаблонный ответ для @{User}", msg.Username);
+					replyText = await PickTemplateByLanguageAsync(settings, msg, context.CancellationToken);
 				}
 				// === 2. ТОЛЬКО ИИ ===
 				else if (replyMode == 1)
@@ -128,7 +130,7 @@ namespace CrossChat.Worker.Consumers.Instagram.Comments
 					if (string.IsNullOrWhiteSpace(replyText))
 					{
 						_logger.LogInformation("[Comment] Использован резервный шаблон для коммента {CommentId} из-за сбоя ИИ.", msg.CommentId);
-						replyText = InstagramCommentEngine.GetRandomTemplate(settings.CommentTemplates);
+						replyText = await PickTemplateByLanguageAsync(settings, msg, context.CancellationToken);
 					}
 				}
 
@@ -162,6 +164,29 @@ namespace CrossChat.Worker.Consumers.Instagram.Comments
 			fullPrompt += $"\nYou are replying to a PUBLIC COMMENT on Instagram. User @{msg.Username} wrote: '{msg.Text}'. Reply politely, naturally, and concisely.";
 
 			return await _aiService.GeminiRequest(fullPrompt, null);
+		}
+
+		private async Task<string?> PickTemplateByLanguageAsync(
+			InstagramSettings settings,
+			InstagramCommentReceived msg,
+			CancellationToken ct)
+		{
+			var langDecision = await _decisionService.EvaluateCommentLanguageAsync(msg.Text ?? "", ct);
+			bool useRussian = langDecision.IsRussian;
+
+			string langLabel = useRussian ? "RU" : "EN";
+			_logger.LogInformation("[Comment Lang] @{User} «{Text}» -> {Lang} (RU prob: {Prob:P0}, {Ms} мс)",
+				msg.Username, msg.Text, langLabel, langDecision.IsRussianProb, langDecision.ElapsedMs);
+
+			await _console.LogInfo($"🌐 [Коммент] @{msg.Username}: выбран шаблон {langLabel} ({langDecision.IsRussianProb:P0} RU, {langDecision.ElapsedMs} мс)",
+				settings.UserId, settings.Id);
+
+			// Выбираем нужный список, с безопасным фоллбэком если один из списков не заполнен
+			string? selectedPool = useRussian
+				? (!string.IsNullOrWhiteSpace(settings.CommentTemplates) ? settings.CommentTemplates : settings.CommentTemplatesEn)
+				: (!string.IsNullOrWhiteSpace(settings.CommentTemplatesEn) ? settings.CommentTemplatesEn : settings.CommentTemplates);
+
+			return InstagramCommentEngine.GetRandomTemplate(selectedPool);
 		}
 	}
 }

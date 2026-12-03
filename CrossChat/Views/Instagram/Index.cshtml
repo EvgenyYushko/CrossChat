@@ -660,13 +660,24 @@
 
                             <!-- ПОЛЕ ДЛЯ ШАБЛОНОВ (видно для режима 2 и 3) -->
                             <div id="commentTemplatesBox" style="display: @(Model.CommentReplyMode == 1 ? "none" : "block");">
-                                <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">
-                                    Шаблоны ответов (каждый с новой строки):
-                                </label>
-                                <textarea name="commentTemplates" rows="3" class="text-input" style="font-size: 0.9rem;"
-                                      placeholder="Спасибо за ваш комментарий! ❤️&#10;Рады, что вам понравилось! 😊&#10;Благодарим за отклик! ✨">@(Model.CommentTemplates ?? "Спасибо за ваш комментарий! ❤️\nРады, что вам понравилось! 😊\nБлагодарим за отклик! ✨")</textarea>
-                                <small style="display: block; font-size: 0.75rem; color: var(--text-secondary); margin-top: 4px;">
-                                    Бот выберет случайную фразу из списка. В комбинированном режиме шаблон сработает, если у ИИ закончатся кредиты.
+                                <div style="margin-bottom: 12px;">
+                                    <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">
+                                        🇷🇺 Шаблоны ответов на русском (каждый с новой строки):
+                                    </label>
+                                    <textarea name="commentTemplates" rows="3" class="text-input" style="font-size: 0.9rem;"
+                                          placeholder="Спасибо за ваш комментарий! ❤️&#10;Рады, что вам понравилось! 😊&#10;Благодарим за отклик! ✨">@(Model.CommentTemplates ?? "Спасибо за ваш комментарий! ❤️\nРады, что вам понравилось! 😊\nБлагодарим за отклик! ✨")</textarea>
+                                </div>
+
+                                <div>
+                                    <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">
+                                        🇬🇧 Шаблоны ответов на английском (для всех других языков и эмодзи):
+                                    </label>
+                                    <textarea name="commentTemplatesEn" rows="3" class="text-input" style="font-size: 0.9rem;"
+                                          placeholder="{Thanks|Thank you} so much! ❤️&#10;So {glad|happy} you liked it! ✨&#10;{Appreciate|Love} the support! 😊">@(Model.CommentTemplatesEn ?? "{Thanks|Thank you} so much! ❤️\nSo {glad|happy} you liked it! ✨\n{Appreciate|Love} the support! 😊")</textarea>
+                                </div>
+
+                                <small style="display: block; font-size: 0.75rem; color: var(--text-secondary); margin-top: 6px;">
+                                    🧠 Бот определяет язык комментария: на русский (и транслит) отвечает из русского списка, на всё остальное (включая смайлики) — из английского.
                                 </small>
                             </div>
                         </div>

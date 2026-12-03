@@ -73,6 +73,9 @@ public class InstagramSettings
 	// Список шаблонов для комментариев (каждый с новой строки или массив)
 	public string? CommentTemplates { get; set; } = "Спасибо за ваш комментарий! ❤️\nРады, что вам понравилось! 😊\nСпасибо за отклик! ✨";
 
+	// Список шаблонов для комментариев на английском (используется для всех не-русских комментов и эмодзи)
+	public string? CommentTemplatesEn { get; set; } = "{Thanks|Thank you} so much! ❤️\nSo {glad|happy} you liked it! ✨\n{Appreciate|Love} the support! 😊";
+
 	// === УМНАЯ ГАЛЕРЕЯ МЕДИА ДЛЯ DIRECT ===
 	public bool IsAutoMediaEnabled { get; set; } = false;
 
