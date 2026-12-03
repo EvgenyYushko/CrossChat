@@ -175,11 +175,64 @@
             line-height: 1;
         }
 
+        /* === АНИМИРОВАННАЯ ПОЛОСАТАЯ РАМКА-ЗМЕЙКА ДЛЯ ВИДЕО-ПОСТОВ === */
+        @@keyframes snakeBorderMove {
+            0% {
+                background-position: 0 0;
+            }
+
+            100% {
+                background-position: 32px 0;
+            }
+        }
+
+        .fc-event.fc-event-video {
+            position: relative !important;
+            padding: 5px 9px !important;
+            border: none !important;
+        }
+
+            .fc-event.fc-event-video::before {
+                content: "";
+                position: absolute;
+                inset: 0;
+                padding: 2.5px;
+                border-radius: inherit;
+                background-image: linear-gradient( 45deg, #ffffff 25%, #0f172a 25%, #0f172a 50%, #ffffff 50%, #ffffff 75%, #0f172a 75%, #0f172a 100% );
+                background-size: 16px 16px;
+                -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+                -webkit-mask-composite: xor;
+                mask-composite: exclude;
+                animation: snakeBorderMove 1.4s linear infinite;
+                pointer-events: none;
+                z-index: 2;
+            }
+
+        /* ЕСЛИ ПОСТ ОДНОВРЕМЕННО И ПЛАТНЫЙ, И С ВИДЕО -> ЗОЛОТАЯ ЗМЕЙКА + СВЕЧЕНИЕ */
+        .fc-event.fc-event-paid.fc-event-video,
+        .fc-daygrid-dot-event.fc-event-paid.fc-event-video {
+            border: none !important;
+            box-shadow: 0 0 12px rgba(250, 204, 21, 0.75) !important;
+        }
+
+            .fc-event.fc-event-paid.fc-event-video::before {
+                background-image: linear-gradient( 45deg, #fde047 25%, #92400e 25%, #92400e 50%, #fde047 50%, #fde047 75%, #92400e 75%, #92400e 100% );
+                animation: snakeBorderMove 1.2s linear infinite;
+            }
+
         @@media (max-width: 600px) {
             .fc-event.fc-event-paid {
                 border: 1.5px solid #facc15 !important;
                 box-shadow: 0 0 6px rgba(250, 204, 21, 0.5) !important;
             }
+
+            .fc-event.fc-event-video {
+                padding: 3px 5px !important;
+            }
+
+                .fc-event.fc-event-video::before {
+                    padding: 1.5px;
+                }
             .paid-star-tag {
                 font-size: 9px !important;
             }
@@ -234,9 +287,9 @@
             line-height: 1;
         }
 
-            .close-modal-btn:hover {
-                color: var(--text-main);
-            }
+        .close-modal-btn:hover {
+            color: var(--text-main);
+        }
 
         .modal-title {
             font-size: 1.5rem;
@@ -253,13 +306,13 @@
             gap: 0.5rem;
         }
 
-            .form-group label {
-                font-size: 0.8rem;
-                font-weight: 600;
-                color: var(--text-muted, #94a3b8);
-                text-transform: uppercase;
-                letter-spacing: 0.05em;
-            }
+        .form-group label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-muted, #94a3b8);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
 
         .text-input, textarea {
             background: var(--input-bg, rgba(15, 23, 42, 0.3));
@@ -274,10 +327,10 @@
             box-sizing: border-box;
         }
 
-            .text-input:focus, textarea:focus {
-                border-color: var(--accent-color, #3b82f6);
-                box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
-            }
+        .text-input:focus, textarea:focus {
+            border-color: var(--accent-color, #3b82f6);
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
+        }
 
         textarea {
             resize: vertical;
@@ -296,20 +349,20 @@
             transition: background 0.2s ease, border-color 0.2s ease;
         }
 
-            .file-upload-zone:hover {
-                background: var(--glass-bg);
-                border-color: var(--accent-color);
-            }
+        .file-upload-zone:hover {
+            background: var(--glass-bg);
+            border-color: var(--accent-color);
+        }
 
-            .file-upload-zone input[type="file"] {
-                position: absolute;
-                top: 0;
-                left: 0;
-                width: 100%;
-                height: 100%;
-                opacity: 0;
-                cursor: pointer;
-            }
+        .file-upload-zone input[type="file"] {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
 
         .upload-text {
             font-size: 0.9rem;
@@ -339,10 +392,10 @@
             cursor: pointer;
         }
 
-            .thumb:hover {
-                transform: scale(1.05);
-                filter: brightness(0.9);
-            }
+        .thumb:hover {
+            transform: scale(1.05);
+            filter: brightness(0.9);
+        }
 
         .thumb-wrapper .remove-thumb-btn {
             position: absolute;
@@ -1937,6 +1990,13 @@
 
                         if (info.event.extendedProps.isPaid) {
                             info.el.classList.add('fc-event-paid');
+                        }
+
+                        if (info.event.extendedProps.isPaid) {
+                            info.el.classList.add('fc-event-paid');
+                        }
+                        if (info.event.extendedProps.hasVideo) {
+                            info.el.classList.add('fc-event-video');
                         }
 
                         if (window.innerWidth < 600) return; // На мобильных телефонах отключаем ПКМ
