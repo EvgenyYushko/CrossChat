@@ -95,6 +95,7 @@ namespace CrossChat.Controllers
 			{
 				var posts = await _db.Posts
 					.Include(p => p.NetworkStates)
+					.Include(p => p.Media)
 					.Where(p => p.ProfileId == profileId &&
 								p.NetworkStates.Any(ns => ns.Status != (int)SocialStatus.None))
 					.ToListAsync();
@@ -123,6 +124,7 @@ namespace CrossChat.Controllers
 
 					bool isPaid = activeStates.Any(ns => ns.IsPaid);
 					int paidPrice = isPaid ? activeStates.Where(ns => ns.IsPaid).Max(ns => ns.Price) : 0;
+					bool hasVideo = p.Media != null && p.Media.Any(m => m.MediaType == MediaType.Video);
 
 					return new
 					{
@@ -134,6 +136,7 @@ namespace CrossChat.Controllers
 						isRecurring = p.RecurrenceGroupId.HasValue,
 						isPaid = isPaid,
 						paidPrice = paidPrice,
+						hasVideo = hasVideo,
 						activeNetworks = activeStates.Select(ns => $"{((NetworkType)ns.NetworkType).ToString()}_{ns.BotId}").ToList()
 					};
 				});
@@ -148,6 +151,7 @@ namespace CrossChat.Controllers
 
 				var posts = await _db.Posts
 					.Include(p => p.NetworkStates)
+					.Include(p => p.Media)
 					.Where(p => p.ProfileId == profileId &&
 								p.NetworkStates.Any(ns => ns.NetworkType == netTypeId &&
 														  ns.BotId == finalBotId &&
@@ -174,6 +178,7 @@ namespace CrossChat.Controllers
 
 					bool isPaid = state?.IsPaid ?? false;
 					int paidPrice = state?.Price ?? 0;
+					bool hasVideo = p.Media != null && p.Media.Any(m => m.MediaType == MediaType.Video);
 
 					return new
 					{
@@ -184,7 +189,8 @@ namespace CrossChat.Controllers
 						network = networkType,
 						isRecurring = p.RecurrenceGroupId.HasValue,
 						isPaid = isPaid,
-						paidPrice = paidPrice
+						paidPrice = paidPrice,
+						hasVideo = hasVideo
 					};
 				});
 

@@ -169,12 +169,21 @@
             filter: drop-shadow(0 0 3px rgba(250, 204, 21, 0.8));
         }
 
+        .video-post-tag {
+            flex-shrink: 0;
+            font-size: 0.78rem;
+            line-height: 1;
+        }
+
         @@media (max-width: 600px) {
             .fc-event.fc-event-paid {
                 border: 1.5px solid #facc15 !important;
                 box-shadow: 0 0 6px rgba(250, 204, 21, 0.5) !important;
             }
             .paid-star-tag {
+                font-size: 9px !important;
+            }
+            .video-post-tag {
                 font-size: 9px !important;
             }
         }
@@ -1957,12 +1966,17 @@
 
                         const isPaid = arg.event.extendedProps.isPaid;
                         const paidPrice = arg.event.extendedProps.paidPrice || 0;
+                        const hasVideo = arg.event.extendedProps.hasVideo;
+
                         const paidBadgeHtml = isPaid
                             ? `<span class="paid-star-tag" title="Платный пост (${paidPrice} ⭐)">⭐</span>`
                             : '';
+                        const videoBadgeHtml = hasVideo
+                            ? `<span class="video-post-tag" title="Пост содержит видео">🎬</span>`
+                            : '';
 
                         return {
-                            html: `<div class="fc-event-main-content">${paidBadgeHtml}${iconsHtml}<span class="fc-event-title-text">${titleText}</span></div>`
+                            html: `<div class="fc-event-main-content">${paidBadgeHtml}${videoBadgeHtml}${iconsHtml}<span class="fc-event-title-text">${titleText}</span></div>`
                         };
                     },
 
@@ -1996,8 +2010,14 @@
                             ? `<span class="tooltip-status" style="background: linear-gradient(135deg, #eab308, #f59e0b); color: #0f172a;">⭐ ${paidPrice}</span>`
                             : '';
 
+                        const hasVideo = event.extendedProps.hasVideo;
+                        const videoTooltipBadge = hasVideo
+                            ? `<span class="tooltip-status" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4);">🎬 Видео</span>`
+                            : '';
+
                         const statusBadgeHtml = `
-                            <div style="display:flex; align-items:center; gap:5px;">
+                            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; justify-content:flex-end;">
+                                ${videoTooltipBadge}
                                 ${paidBadgeHtml}
                                 <span class="tooltip-status" style="background: ${statusColor}">${statusText}</span>
                             </div>`;
