@@ -147,9 +147,37 @@
             color: #ffffff !important;
         }
 
-            .fc-daygrid-block-event .fc-event-title {
-                color: #ffffff !important;
+        .fc-daygrid-block-event .fc-event-title {
+            color: #ffffff !important;
+        }
+
+        /* === ВЫДЕЛЕНИЕ ПЛАТНЫХ ПОСТОВ (ЗОЛОТАЯ РАМКА + ЗВЕЗДА) === */
+        .fc-event.fc-event-paid {
+            border: 2.5px solid #facc15 !important;
+            box-shadow: 0 0 10px rgba(250, 204, 21, 0.55) !important;
+        }
+
+        .fc-daygrid-dot-event.fc-event-paid {
+            background: rgba(234, 179, 8, 0.18) !important;
+            border: 2px solid #facc15 !important;
+        }
+
+        .paid-star-tag {
+            flex-shrink: 0;
+            font-size: 0.78rem;
+            line-height: 1;
+            filter: drop-shadow(0 0 3px rgba(250, 204, 21, 0.8));
+        }
+
+        @@media (max-width: 600px) {
+            .fc-event.fc-event-paid {
+                border: 1.5px solid #facc15 !important;
+                box-shadow: 0 0 6px rgba(250, 204, 21, 0.5) !important;
             }
+            .paid-star-tag {
+                font-size: 9px !important;
+            }
+        }
 
         /* --- СТИЛИЗАЦИЯ МОДАЛЬНОГО ОКНА --- */
         #postModal {
@@ -1897,6 +1925,11 @@
 
                     // --- ФИЧА: ОТСЛЕЖИВАНИЕ КЛИКА ПРАВОЙ КНОПКОЙ МЫШИ (ПКМ) ---
                     eventDidMount: function(info) {
+
+                        if (info.event.extendedProps.isPaid) {
+                            info.el.classList.add('fc-event-paid');
+                        }
+
                         if (window.innerWidth < 600) return; // На мобильных телефонах отключаем ПКМ
 
                         info.el.addEventListener('contextmenu', function(e) {
@@ -1922,8 +1955,14 @@
                             iconsHtml = getNetworkIcon(currentNetwork);
                         }
 
+                        const isPaid = arg.event.extendedProps.isPaid;
+                        const paidPrice = arg.event.extendedProps.paidPrice || 0;
+                        const paidBadgeHtml = isPaid
+                            ? `<span class="paid-star-tag" title="Платный пост (${paidPrice} ⭐)">⭐</span>`
+                            : '';
+
                         return {
-                            html: `<div class="fc-event-main-content">${iconsHtml}<span class="fc-event-title-text">${titleText}</span></div>`
+                            html: `<div class="fc-event-main-content">${paidBadgeHtml}${iconsHtml}<span class="fc-event-title-text">${titleText}</span></div>`
                         };
                     },
 
@@ -1947,11 +1986,26 @@
                         const options = { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' };
                         const dateStr = event.start.toLocaleDateString('ru-RU', options);
                         const statusColor = event.backgroundColor;
+                        const statusText = statusColor === '#10b981' ? 'Вышел'
+                            : (statusColor === '#ef4444' ? 'Ошибка' : 'Ожидает');
+
+                        const isPaid = event.extendedProps.isPaid;
+                        const paidPrice = event.extendedProps.paidPrice || 0;
+
+                        const paidBadgeHtml = isPaid
+                            ? `<span class="tooltip-status" style="background: linear-gradient(135deg, #eab308, #f59e0b); color: #0f172a;">⭐ ${paidPrice}</span>`
+                            : '';
+
+                        const statusBadgeHtml = `
+                            <div style="display:flex; align-items:center; gap:5px;">
+                                ${paidBadgeHtml}
+                                <span class="tooltip-status" style="background: ${statusColor}">${statusText}</span>
+                            </div>`;
 
                         tooltip.innerHTML = `
                             <div class="tooltip-header">
                                 <div class="tooltip-network">${iconsHtml}</div>
-                                <span class="tooltip-status" style="background: ${statusColor}">Пост</span>
+                                ${statusBadgeHtml}
                             </div>
                             <div class="tooltip-date">📅 ${dateStr}</div>
                             <div class="tooltip-caption">${title ? title : "<i>Без описания</i>"}</div>

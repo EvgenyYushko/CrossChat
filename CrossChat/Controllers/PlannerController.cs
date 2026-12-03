@@ -121,6 +121,9 @@ namespace CrossChat.Controllers
 						color = "#10b981"; // Зеленый
 					}
 
+					bool isPaid = activeStates.Any(ns => ns.IsPaid);
+					int paidPrice = isPaid ? activeStates.Where(ns => ns.IsPaid).Max(ns => ns.Price) : 0;
+
 					return new
 					{
 						id = p.Id,
@@ -129,6 +132,8 @@ namespace CrossChat.Controllers
 						backgroundColor = color,
 						network = "All",
 						isRecurring = p.RecurrenceGroupId.HasValue,
+						isPaid = isPaid,
+						paidPrice = paidPrice,
 						activeNetworks = activeStates.Select(ns => $"{((NetworkType)ns.NetworkType).ToString()}_{ns.BotId}").ToList()
 					};
 				});
@@ -167,6 +172,9 @@ namespace CrossChat.Controllers
 						title = "🔁 " + title;
 					}
 
+					bool isPaid = state?.IsPaid ?? false;
+					int paidPrice = state?.Price ?? 0;
+
 					return new
 					{
 						id = p.Id,
@@ -174,7 +182,9 @@ namespace CrossChat.Controllers
 						start = p.ShowDate.ToString("yyyy-MM-ddTHH:mm:ss"),
 						backgroundColor = color,
 						network = networkType,
-						isRecurring = p.RecurrenceGroupId.HasValue
+						isRecurring = p.RecurrenceGroupId.HasValue,
+						isPaid = isPaid,
+						paidPrice = paidPrice
 					};
 				});
 
