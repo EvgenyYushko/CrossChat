@@ -695,6 +695,79 @@ namespace CrossChat.Controllers
 			}
 		}
 
+		/// <summary>
+		/// Скачивание фото/видео из Планера с очисткой AI-метаданных (C2PA, EXIF, XMP) — точь-в-точь как при публикации
+		/// </summary>
+		[HttpGet("download-clean/{driveFileId}")]
+		public async Task<IActionResult> DownloadCleanMedia(string driveFileId)
+		{
+			if (string.IsNullOrWhiteSpace(driveFileId) || driveFileId == "undefined")
+				return BadRequest("Некорректный ID файла");
+
+			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+			var media = await _db.PostMedia
+				.Include(m => m.Post)
+					.ThenInclude(p => p.Profile)
+				.AsNoTracking()
+				.FirstOrDefaultAsync(m => m.GoogleDriveFileId == driveFileId && m.Post.Profile.UserId == userId);
+
+			if (media == null) return NotFound();
+
+			string ext = Path.GetExtension(media.FileName);
+			if (string.IsNullOrWhiteSpace(ext))
+			{
+				ext = media.MediaType == MediaType.Video ? ".mp4"
+					: media.MediaType == MediaType.Audio ? ".ogg"
+					: ".jpg";
+			}
+
+			string cleanName = string.IsNullOrWhiteSpace(media.FileName)
+				? $"crosschat_clean_{DateTime.UtcNow:yyyyMMdd_HHmmss}{ext.ToLowerInvariant()}"
+				: $"clean_{Path.GetFileName(media.FileName)}";
+
+			string tempPath = Path.Combine(Path.GetTempPath(), $"dl_{Guid.NewGuid():N}{ext.ToLowerInvariant()}");
+
+			try
+			{
+				// 1. Скачиваем оригинал из Google Drive на диск
+				await _googleDriveUploader.DownloadFileAsync(driveFileId, tempPath);
+
+				// 2. Прогоняем через ту же очистку от флагов ИИ, что и при публикации
+				if (media.MediaType == MediaType.Video)
+				{
+					await VideoService.StripAiMetadataAsync(tempPath, _logger);
+
+					string contentType = !string.IsNullOrWhiteSpace(media.MimeType) ? media.MimeType : "video/mp4";
+					var stream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.DeleteOnClose);
+					return File(stream, contentType, cleanName);
+				}
+				else if (media.MediaType == MediaType.Image)
+				{
+					byte[] cleanImageBytes = InstagramAspectRatioFixer.CleanAndPrepareImageBytes(tempPath);
+					try { System.IO.File.Delete(tempPath); } catch { }
+
+					string jpgName = Path.ChangeExtension(cleanName, ".jpg");
+					return File(cleanImageBytes, "image/jpeg", jpgName);
+				}
+				else
+				{
+					string contentType = !string.IsNullOrWhiteSpace(media.MimeType) ? media.MimeType : "application/octet-stream";
+					var stream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.DeleteOnClose);
+					return File(stream, contentType, cleanName);
+				}
+			}
+			catch (Exception ex)
+			{
+				if (System.IO.File.Exists(tempPath))
+				{
+					try { System.IO.File.Delete(tempPath); } catch { }
+				}
+				_logger.LogError(ex, "❌ [Planner Download] Не удалось подготовить чистый файл {DriveFileId}", driveFileId);
+				return StatusCode(500, "Не удалось скачать файл");
+			}
+		}
+
 		[HttpPost("update-date/{id}")]
 		public async Task<IActionResult> UpdateDate(Guid id, [FromForm] DateTime newDate)
 		{

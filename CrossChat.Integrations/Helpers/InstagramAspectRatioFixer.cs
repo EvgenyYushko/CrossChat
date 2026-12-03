@@ -114,6 +114,9 @@ public static class InstagramAspectRatioFixer
 		{
 			using var image = Image.Load(imageBytes);
 
+			// Применяем поворот камеры ДО удаления EXIF, иначе вертикальные фото с телефона лягут набок!
+			image.Mutate(ctx => ctx.AutoOrient());
+
 			// 2. ГАРАНТИРОВАННОЕ УДАЛЕНИЕ МЕТОК ИИ
 			image.Metadata.ExifProfile = null;
 			image.Metadata.IptcProfile = null;

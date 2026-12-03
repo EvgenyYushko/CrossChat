@@ -331,10 +331,59 @@
             z-index: 10;
         }
 
-            .thumb-wrapper .remove-thumb-btn:hover {
+        .thumb-wrapper .remove-thumb-btn:hover {
                 background: #dc2626;
                 transform: scale(1.1);
-            }
+        }
+
+        .thumb-wrapper .download-thumb-btn {
+            position: absolute;
+            top: -6px;
+            left: -6px;
+            background: #0ea5e9;
+            color: #ffffff;
+            border: none;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            font-size: 12px;
+            font-weight: bold;
+            line-height: 24px;
+            text-align: center;
+            text-decoration: none;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s, transform 0.1s;
+            z-index: 10;
+        }
+
+        .thumb-wrapper .download-thumb-btn:hover {
+            background: #0284c7;
+            transform: scale(1.1);
+        }
+
+        .lightbox-download-btn {
+            position: absolute;
+            top: 1.5rem;
+            left: 1.5rem;
+            background: linear-gradient(135deg, #0ea5e9, #6366f1);
+            color: #ffffff;
+            border: none;
+            border-radius: 12px;
+            padding: 10px 16px;
+            font-size: 0.9rem;
+            font-weight: 700;
+            text-decoration: none;
+            display: none;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 4px 14px rgba(14, 165, 233, 0.4);
+            z-index: 3010;
+            cursor: pointer;
+        }
 
         .file-upload-zone.highlight {
             border-color: var(--accent-color);
@@ -1407,6 +1456,9 @@
     <!-- Лайтбокс: поддерживает и картинки, и видео -->
     <div id="imageLightbox" onclick="closeLightbox()">
         <button class="close-lightbox-btn" onclick="closeLightbox()">&times;</button>
+        <a id="lightboxDownloadBtn" href="#" class="lightbox-download-btn" onclick="onDownloadBtnClick(this, event)">
+            ⬇️ Скачать без AI-меток
+        </a>
         <img id="lightboxImage" src="" alt="Просмотр изображения" style="display: none;">
         <video id="lightboxVideo" src="" controls autoplay style="display: none; max-width: 90vw; max-height: 85vh; border-radius: 12px;"></video>
     </div>
@@ -1669,7 +1721,7 @@
                         const img = document.createElement('img');
                         img.className = 'thumb';
                         img.src = thumbUrl;
-                        img.onclick = () => openLightbox(mediaUrl, true);
+                        img.onclick = () => openLightbox(mediaUrl, true, driveId)
                         wrapper.appendChild(img);
                     } else {
                         const video = document.createElement('video');
@@ -1677,7 +1729,7 @@
                         video.src = mediaUrl;
                         video.muted = true;
                         video.preload = 'metadata';
-                        video.onclick = () => openLightbox(mediaUrl, true);
+                        video.onclick = () => openLightbox(mediaUrl, true, driveId)
                         wrapper.appendChild(video);
                     }
 
@@ -1692,9 +1744,17 @@
                     const img = document.createElement('img');
                     img.className = 'thumb';
                     img.src = mediaUrl;
-                    img.onclick = () => openLightbox(mediaUrl, false);
+                    img.onclick = () => openLightbox(mediaUrl, false, driveId)
                     wrapper.appendChild(img);
                 }
+
+                const downloadBtn = document.createElement('a');
+                downloadBtn.href = `/planner/download-clean/${driveId}`;
+                downloadBtn.className = 'download-thumb-btn';
+                downloadBtn.title = 'Скачать без AI-меток';
+                downloadBtn.innerHTML = '⬇';
+                downloadBtn.onclick = (e) => onDownloadBtnClick(downloadBtn, e);
+                wrapper.appendChild(downloadBtn);
 
                 if (!isImageEditingLocked) {
                     const removeBtn = document.createElement('button');
@@ -2569,43 +2629,60 @@
                 resetModalFormState();
             }
 
-            // Открытие полноразмерного просмотра
-            function openLightbox(src, isVideo = false) {
-                const lightbox = document.getElementById('imageLightbox');
-                const lightboxImg = document.getElementById('lightboxImage');
-                const lightboxVideo = document.getElementById('lightboxVideo');
+        function openLightbox(src, isVideo = false, driveId = null) {
+            const lightbox = document.getElementById('imageLightbox');
+            const lightboxImg = document.getElementById('lightboxImage');
+            const lightboxVideo = document.getElementById('lightboxVideo');
+            const dlBtn = document.getElementById('lightboxDownloadBtn');
 
-                if (isVideo) {
-                    lightboxImg.style.display = 'none';
-                    lightboxVideo.style.display = 'block';
-                    lightboxVideo.src = src;
+            if (dlBtn) {
+                if (driveId) {
+                    dlBtn.href = `/planner/download-clean/${driveId}`;
+                    dlBtn.style.display = 'inline-flex';
                 } else {
-                    lightboxVideo.pause();
-                    lightboxVideo.style.display = 'none';
-                    lightboxImg.style.display = 'block';
-                    lightboxImg.src = src;
+                    dlBtn.style.display = 'none';
                 }
-
-                lightbox.style.display = 'flex';
-                setTimeout(() => { lightbox.classList.add('active'); }, 10);
             }
 
-            // Закрытие полноразмерного просмотра
-            function closeLightbox() {
-                const lightbox = document.getElementById('imageLightbox');
-                const lightboxVideo = document.getElementById('lightboxVideo');
-
-                lightbox.classList.remove('active');
-                if (lightboxVideo) {
-                    lightboxVideo.pause();
-                    lightboxVideo.src = '';
-                }
-
-                setTimeout(() => {
-                    lightbox.style.display = 'none';
-                    document.getElementById('lightboxImage').src = '';
-                }, 250);
+            if (isVideo) {
+                lightboxImg.style.display = 'none';
+                lightboxVideo.style.display = 'block';
+                lightboxVideo.src = src;
+            } else {
+                lightboxVideo.pause();
+                lightboxVideo.style.display = 'none';
+                lightboxImg.style.display = 'block';
+                lightboxImg.src = src;
             }
+
+            lightbox.style.display = 'flex';
+            setTimeout(() => { lightbox.classList.add('active'); }, 10);
+        }
+
+        function closeLightbox() {
+            const lightbox = document.getElementById('imageLightbox');
+            const lightboxVideo = document.getElementById('lightboxVideo');
+            const dlBtn = document.getElementById('lightboxDownloadBtn');
+
+            if (dlBtn) dlBtn.style.display = 'none';
+            lightbox.classList.remove('active');
+            if (lightboxVideo) {
+                lightboxVideo.pause();
+                lightboxVideo.src = '';
+            }
+
+            setTimeout(() => {
+                lightbox.style.display = 'none';
+                document.getElementById('lightboxImage').src = '';
+            }, 250);
+        }
+
+        function onDownloadBtnClick(linkElem, e) {
+            if (e) e.stopPropagation();
+            const origHtml = linkElem.innerHTML;
+            linkElem.innerHTML = origHtml.includes('Скачать') ? '⏳ Очистка файла...' : '⏳';
+            setTimeout(() => { linkElem.innerHTML = origHtml; }, 3000);
+        }
 
             // Закрытие по клику на фон
             window.onclick = function(event) {
