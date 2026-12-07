@@ -15,17 +15,20 @@ public class YouTubeReplyConsumer : IConsumer<YouTubeCommentReceived>
 	private readonly AppDbContext _db;
 	private readonly IAiService _aiService;
 	private readonly IDatabase _redis;
+	private readonly IGeminiDecisionService _decisionService;
 
 	public YouTubeReplyConsumer(
 		ILogger<YouTubeReplyConsumer> logger,
 		AppDbContext db,
 		IAiService aiService,
-		IConnectionMultiplexer redis)
+		IConnectionMultiplexer redis,
+		IGeminiDecisionService decisionService)
 	{
 		_logger = logger;
 		_db = db;
 		_aiService = aiService;
 		_redis = redis.GetDatabase();
+		_decisionService = decisionService;
 	}
 
 	public async Task Consume(ConsumeContext<YouTubeCommentReceived> context)
@@ -66,7 +69,7 @@ public class YouTubeReplyConsumer : IConsumer<YouTubeCommentReceived>
 			// === ГЕНЕРАЦИЯ ТЕКСТА (Шаблоны со Spintax / ИИ) ===
 			if (replyMode == 2)
 			{
-				replyText = InstagramCommentEngine.GetRandomTemplate(settings.CommentTemplates);
+				replyText = await PickTemplateByLanguageAsync(settings, msg, context.CancellationToken);
 			}
 			else if (replyMode == 1)
 			{
@@ -85,7 +88,7 @@ public class YouTubeReplyConsumer : IConsumer<YouTubeCommentReceived>
 
 				if (string.IsNullOrWhiteSpace(replyText))
 				{
-					replyText = InstagramCommentEngine.GetRandomTemplate(settings.CommentTemplates);
+					replyText = await PickTemplateByLanguageAsync(settings, msg, context.CancellationToken);
 				}
 			}
 
@@ -144,5 +147,24 @@ public class YouTubeReplyConsumer : IConsumer<YouTubeCommentReceived>
 	{
 		var prompt = $"{settings.CommentPrompt}\n\nUser @{msg.Username} wrote a comment on your YouTube video: \"{msg.Text}\". Write a friendly, engaging and concise reply in the same language.";
 		return await _aiService.GeminiRequest(prompt, null);
+	}
+
+	private async Task<string?> PickTemplateByLanguageAsync(
+		YouTubeSettings settings,
+		YouTubeCommentReceived msg,
+		CancellationToken ct)
+	{
+		var langDecision = await _decisionService.EvaluateCommentLanguageAsync(msg.Text ?? "", ct);
+		bool useRussian = langDecision.IsRussian;
+
+		string langLabel = useRussian ? "RU" : "EN";
+		_logger.LogInformation("[YouTube Lang] @{User} «{Text}» -> {Lang} (RU prob: {Prob:P0}, {Ms} мс)",
+			msg.Username, msg.Text, langLabel, langDecision.IsRussianProb, langDecision.ElapsedMs);
+
+		string? selectedPool = useRussian
+			? (!string.IsNullOrWhiteSpace(settings.CommentTemplates) ? settings.CommentTemplates : settings.CommentTemplatesEn)
+			: (!string.IsNullOrWhiteSpace(settings.CommentTemplatesEn) ? settings.CommentTemplatesEn : settings.CommentTemplates);
+
+		return InstagramCommentEngine.GetRandomTemplate(selectedPool);
 	}
 }

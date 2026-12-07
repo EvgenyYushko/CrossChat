@@ -1514,6 +1514,9 @@ namespace CrossChat.Data.Migrations
                     b.Property<string>("CommentTemplates")
                         .HasColumnType("text");
 
+                    b.Property<string>("CommentTemplatesEn")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp without time zone");
 

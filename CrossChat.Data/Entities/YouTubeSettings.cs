@@ -51,6 +51,8 @@ namespace CrossChat.Data.Entities
 
 		// Шаблоны со Spintax
 		public string? CommentTemplates { get; set; } = "{Спасибо|Благодарю|Пасиб} за {отклик|комментарий}! ❤️\nРады видеть вас на нашем канале! ✨\n{Заглядывайте|Заходите} почаще 😊";
+		// Английские шаблоны со Spintax (для всех не-русских комментариев и эмодзи)
+		public string? CommentTemplatesEn { get; set; } = "{Thanks|Thank you} so much! ❤️\nSo {glad|happy} you liked it! ✨\n{Appreciate|Love} the support! 😊";
 
 		// Промпт для ИИ (Gemini)
 		public string CommentPrompt { get; set; } = "Ты автор YouTube канала. Отвечай на комментарии дружелюбно, живо и кратко на том же языке, на котором написан комментарий.";

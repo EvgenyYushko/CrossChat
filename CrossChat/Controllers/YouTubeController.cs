@@ -200,7 +200,9 @@ namespace CrossChat.Controllers
 			int profileId,
 			int commentReplyMode,
 			string? commentTemplates,
-			string commentPrompt)
+			string commentPrompt,
+			string? commentTemplatesEn = null
+			)
 		{
 			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -224,6 +226,7 @@ namespace CrossChat.Controllers
 				settings.IsCommentsEnabled = isComments;
 				settings.CommentReplyMode = commentReplyMode > 0 ? commentReplyMode : 2;
 				settings.CommentTemplates = commentTemplates;
+				settings.CommentTemplatesEn = commentTemplatesEn;
 				settings.CommentPrompt = !string.IsNullOrWhiteSpace(commentPrompt) ? commentPrompt : settings.CommentPrompt;
 
 				await _db.SaveChangesAsync();
