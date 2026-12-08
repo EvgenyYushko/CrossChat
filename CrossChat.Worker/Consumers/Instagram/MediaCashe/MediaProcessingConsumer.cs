@@ -107,12 +107,14 @@ public class MediaProcessingConsumer : IConsumer<ProcessMediaCommand>
 					var recentResponsesCount = await _db.BotResponseLogs
 						.CountAsync(log => log.CustomerId == customer.Id && log.RespondedAt >= today);
 
-					if (recentResponsesCount >= 100)
-					{
-						_logger.LogWarning($"[Limit] Пользователь {msg.SenderId} превысил лимит (100 ответов). Пропускаем медиа.");
+					var recentTokensUsed = await _db.BotResponseLogs
+						.Where(log => log.CustomerId == customer.Id && log.RespondedAt >= today)
+						.SumAsync(log => log.TokensSpent);
 
-						// ИСПРАВЛЕНИЕ БАГА: Обязательно закрываем элемент! Иначе бот зависнет навсегда.
-						targetMedia.AiResult = "";
+					if (recentResponsesCount > settings.MaxAnswerMessagesCount || recentTokensUsed >= settings.MaxAnswersTokensCount)
+					{
+						_logger.LogWarning($"[Limit] Пользователь {msg.SenderId} превысил лимит. Пропускаем анализ медиа.");
+						targetMedia.AiResult = $"[{msg.MediaType}]";
 						targetMedia.IsProcessed = true;
 						return;
 					}

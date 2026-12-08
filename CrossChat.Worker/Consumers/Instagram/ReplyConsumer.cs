@@ -185,28 +185,6 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 				return;
 			}
 
-			var startOfPeriod = DateTimeNow.AddDays(-1);
-			var messageCount = await _db.BotResponseLogs
-				.CountAsync(log => log.CustomerId == customer.Id && log.RespondedAt >= startOfPeriod);
-
-			if (messageCount > settings.MaxAnswerMessagesCount)
-			{
-				await _console.LogWarning($"Аккаунт {customer.Username} превысил лимит сообщений: {messageCount}/{settings.MaxAnswerMessagesCount} (бот на паузе до завтра)");
-				return;
-			}
-
-			bool isLastMessageForToday = (messageCount == settings.MaxAnswerMessagesCount);
-
-			var tokensUsed = await _db.BotResponseLogs
-				.Where(log => log.CustomerId == customer.Id && log.RespondedAt >= startOfPeriod)
-				.SumAsync(log => log.TokensSpent);
-
-			if (tokensUsed >= settings.MaxAnswersTokensCount)
-			{
-				await _console.LogWarning($"Аккаунт {customer.Username} превысил лимит токенов!");
-				return;
-			}
-
 			var messages = await _instaService.GetHistoryAsync(senderId, accessInstaToken, 10);
 			if (messages == null || messages.Count == 0) return;
 
@@ -250,6 +228,31 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 				!InstagramWhitelistHelper.IsInWhitelist(settings.BotWhitelist, customer.Username, senderId))
 			{
 				await _console.LogInfo($"🧪 [Test Mode] Сообщение от @{customer.Username ?? senderId} сохранено в Инбокс, но ИИ и Decision 1 отключены (не в белом списке).");
+				await _redis.StringSetAsync(processingKey, "done", TimeSpan.FromMinutes(6), When.NotExists);
+				return;
+			}
+
+			// 📊 ПРОВЕРКА СУТОЧНЫХ ЛИМИТОВ(уже ПОСЛЕ сохранения входящего сообщения в Инбокс!):
+			var startOfPeriod = DateTimeNow.AddDays(-1);
+			var messageCount = await _db.BotResponseLogs
+				.CountAsync(log => log.CustomerId == customer.Id && log.RespondedAt >= startOfPeriod);
+
+			if (messageCount > settings.MaxAnswerMessagesCount)
+			{
+				await _console.LogWarning($"Аккаунт {customer.Username} превысил лимит сообщений: {messageCount}/{settings.MaxAnswerMessagesCount} (входящее сохранено в Инбокс, бот на паузе до завтра)");
+				await _redis.StringSetAsync(processingKey, "done", TimeSpan.FromMinutes(6), When.NotExists);
+				return;
+			}
+
+			bool isLastMessageForToday = (messageCount == settings.MaxAnswerMessagesCount);
+
+			var tokensUsed = await _db.BotResponseLogs
+				.Where(log => log.CustomerId == customer.Id && log.RespondedAt >= startOfPeriod)
+				.SumAsync(log => log.TokensSpent);
+
+			if (tokensUsed >= settings.MaxAnswersTokensCount)
+			{
+				await _console.LogWarning($"Аккаунт {customer.Username} превысил лимит токенов (входящее сохранено в Инбокс, бот на паузе до завтра)!");
 				await _redis.StringSetAsync(processingKey, "done", TimeSpan.FromMinutes(6), When.NotExists);
 				return;
 			}
