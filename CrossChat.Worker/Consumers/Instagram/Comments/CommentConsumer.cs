@@ -61,14 +61,6 @@ namespace CrossChat.Worker.Consumers.Instagram.Comments
 				return;
 			}
 
-			// 2А. ТЕСТ-РЕЖИМ (БЕЛЫЙ СПИСОК)
-			if (settings.BotFilterMode == 1 &&
-				!InstagramWhitelistHelper.IsInWhitelist(settings.BotWhitelist, msg.Username))
-			{
-				_logger.LogInformation("[Comment] 🧪 Test Mode: коммент от @{User} пропущен (нет в белом списке).", msg.Username);
-				return;
-			}
-
 			// 2Б. ЕДИНЫЙ ИГНОР-ЛИСТ (из AI Диалогов)
 			if (!string.IsNullOrEmpty(msg.Username))
 			{
@@ -105,31 +97,46 @@ namespace CrossChat.Worker.Consumers.Instagram.Comments
 			{
 				await _console.Log($"Обработка комментария от @{msg.Username}: '{msg.Text}' (Режим: {replyMode})", settings.UserId, settings.Id);
 
-				// === 1. ТОЛЬКО ШАБЛОНЫ (Spintax + выбор языка через Decision 1) ===
+				bool isAllowedForAi = settings.BotFilterMode != 1 ||
+					InstagramWhitelistHelper.IsInWhitelist(settings.BotWhitelist, msg.Username);
+
+				// === 1. ТОЛЬКО ШАБЛОНЫ (работают для ВСЕХ, даже в Тест-режиме ЛС) ===
 				if (replyMode == 2)
 				{
 					replyText = await PickTemplateByLanguageAsync(settings, msg, context.CancellationToken);
 				}
-				// === 2. ТОЛЬКО ИИ ===
+				// === 2. ТОЛЬКО ИИ (в Тест-режиме — только для белого списка) ===
 				else if (replyMode == 1)
 				{
+					if (!isAllowedForAi)
+					{
+						_logger.LogInformation("[Comment] 🧪 Test Mode: ИИ-ответ для @{User} пропущен (нет в белом списке).", msg.Username);
+						return;
+					}
+
 					replyText = await GenerateAiCommentReply(settings, msg);
 				}
-				// === 3. КОМБИНИРОВАННЫЙ ===
+				// === 3. КОМБИНИРОВАННЫЙ (в Тест-режиме чужим ответит шаблоном вместо ИИ) ===
 				else if (replyMode == 3)
 				{
-					try
+					if (isAllowedForAi)
 					{
-						replyText = await GenerateAiCommentReply(settings, msg);
+						try
+						{
+							replyText = await GenerateAiCommentReply(settings, msg);
+						}
+						catch (Exception aiEx)
+						{
+							_logger.LogWarning(aiEx, "[Comment] Сбой генерации ИИ для коммента {CommentId}. Переход на резервный шаблон.", msg.CommentId);
+						}
 					}
-					catch (Exception aiEx)
+					else
 					{
-						_logger.LogWarning(aiEx, "[Comment] Сбой генерации ИИ для коммента {CommentId}. Переход на резервный шаблон.", msg.CommentId);
+						_logger.LogInformation("[Comment] 🧪 Test Mode: для @{User} пропускаем ИИ и берём шаблон.", msg.Username);
 					}
 
 					if (string.IsNullOrWhiteSpace(replyText))
 					{
-						_logger.LogInformation("[Comment] Использован резервный шаблон для коммента {CommentId} из-за сбоя ИИ.", msg.CommentId);
 						replyText = await PickTemplateByLanguageAsync(settings, msg, context.CancellationToken);
 					}
 				}
