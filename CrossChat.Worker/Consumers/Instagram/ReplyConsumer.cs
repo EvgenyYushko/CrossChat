@@ -306,7 +306,12 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 					!string.IsNullOrEmpty(msg.Id) &&
 					savedTextByExternalId.TryGetValue(msg.Id, out var savedInboxText))
 				{
-					content = savedInboxText;
+					content = savedInboxText switch
+					{
+						"📷 Фотография" => "[Assistant sent a photo]",
+						"🎬 Видеозапись" => "[Assistant sent a short video]",
+						_ => savedInboxText
+					};
 				}
 
 				string role = msg.From.Id == businessAccountId ? "model" : "user";
@@ -773,7 +778,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 			{
 				string cleanTextReply = Regex.Replace(
 					aiResponse,
-					@"<[^>]+>|\[(?:MEDIA(?:\s+ATTACHED)?|PHOTO|VIDEO|VOICE(?:\s+REPLY\s+MODE)?)\]\s*:?",
+					@"<[^>]+>|\[(?:MEDIA(?:\s+ATTACHED)?|PHOTO|VIDEO|VOICE(?:\s+REPLY\s+MODE)?)\]\s*:?|📷\s*Фотография",
 					"",
 					RegexOptions.IgnoreCase).Trim();
 				await SendLongMessageAsHumanAsync(senderId, cleanTextReply, accessInstaToken, conversation.Id);
