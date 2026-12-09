@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CrossChat.BackgroundServices;
 using CrossChat.Controllers;
 using CrossChat.Data;
@@ -232,11 +233,29 @@ builder.Services.AddQuartzHostedService(q => q.WaitForJobsToComplete = true);
 builder.Services.AddAuthentication(options =>
 {
 	options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-	options.DefaultChallengeScheme = GoogleDefaults.AuthenticationScheme;
+	options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme; // <-- БЫЛО GoogleDefaults!
 })
 .AddCookie(options =>
 {
-	options.LoginPath = "/auth/login"; // Если не авторизован -> сюда
+	options.LoginPath = "/auth/login";
+	options.Events = new CookieAuthenticationEvents
+	{
+		OnValidatePrincipal = context =>
+		{
+			// Пропускаем временную куку Google на шаге коллбэка, чтобы AuthController успел заменить GoogleId на user.Id
+			if (context.Request.Path.StartsWithSegments("/auth/google-response"))
+				return Task.CompletedTask;
+
+			var idStr = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+			if (string.IsNullOrEmpty(idStr) || !int.TryParse(idStr, out _))
+			{
+				context.RejectPrincipal();
+				return context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+			}
+
+			return Task.CompletedTask;
+		}
+	};
 })
 .AddGoogle(options =>
 {

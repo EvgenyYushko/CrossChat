@@ -40,11 +40,14 @@ namespace CrossChat.Controllers
 			_voiceService = voiceService;
 		}
 
-
 		[HttpGet]
 		public async Task<IActionResult> Index([FromQuery] int? profileId)
 		{
-			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+			var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+			if (string.IsNullOrEmpty(userIdStr) || !int.TryParse(userIdStr, out var userId))
+			{
+				return Redirect("/auth/login");
+			}
 			int activeProfileId = profileId ?? await GetActiveProfileIdSafeAsync(_db, userId);
 
 			ViewBag.Profiles = await _db.Profile

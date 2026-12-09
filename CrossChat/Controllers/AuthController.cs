@@ -174,7 +174,7 @@ public class AuthController : Controller
 		var authProperties = new AuthenticationProperties
 		{
 			IsPersistent = true, // Запомнить меня
-			ExpiresUtc = DateTimeNow.AddDays(7)
+			ExpiresUtc = DateTimeOffset.UtcNow.AddDays(7)
 		};
 
 		// Перезаписываем временную куку Гугла на нашу постоянную
