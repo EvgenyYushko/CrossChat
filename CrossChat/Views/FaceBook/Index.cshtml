@@ -416,6 +416,23 @@
                             <div style="width: 100%;">
                                 <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">Системный промпт для ЛС (ИИ)</label>
                                 <textarea name="systemPrompt" rows="2" class="text-input" style="font-size: 0.9rem;">@Model.SystemPrompt</textarea>
+                                <div style="width: 100%;">
+                                    <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">
+                                        Лимит ответов бота одному собеседнику в сутки:
+                                    </label>
+                                    <input type="number" name="maxAnswerMessagesCount" min="0" value="@Model.MaxAnswerMessagesCount" class="text-input" style="max-width: 220px !important; font-weight: 700;">
+                                    <small style="display: block; font-size: 0.75rem; color: var(--text-secondary); margin-top: 4px;">
+                                        После достижения лимита бот отправит прощальное сообщение и замолчит на 24 часа (входящие продолжат приходить в Инбокс).
+                                    </small>
+                                </div>
+
+                                <div id="directDailyLimitBox" style="display: @(Model.DirectReplyMode == 2 ? "none" : "block"); width: 100%;">
+                                    <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">
+                                        Промпт для завершения диалога (при исчерпании лимита):
+                                    </label>
+                                    <textarea name="dailyLimitPrompt" rows="3" class="text-input" style="font-size: 0.9rem;"
+                                          placeholder="Это твой последний ответ на сегодня...">@(Model.DailyLimitPrompt ?? "Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан. Обязательно ответь на вопрос собеседника, но в конце мягко и естественно попрощайся до завтра в своем стиле (например: убегаешь по делам / на съемку / спать). Будь краткой и теплой.")</textarea>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -573,7 +590,10 @@
         function updateDirectModeUi() {
             const mode = document.getElementById('directModeSelect').value;
             const box = document.getElementById('directTemplatesBox');
-            box.style.display = (mode === "2" || mode === "3") ? 'block' : 'none';
+            const limitBox = document.getElementById('directDailyLimitBox');
+
+            if (box) box.style.display = (mode === "2" || mode === "3") ? 'block' : 'none';
+            if (limitBox) limitBox.style.display = (mode === "1" || mode === "3") ? 'block' : 'none';
         }
 
         function confirmDisconnect(postsCount) {

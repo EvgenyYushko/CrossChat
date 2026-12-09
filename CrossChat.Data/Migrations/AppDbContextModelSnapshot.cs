@@ -350,6 +350,9 @@ namespace CrossChat.Data.Migrations
                     b.Property<string>("CommentTemplates")
                         .HasColumnType("text");
 
+                    b.Property<string>("DailyLimitPrompt")
+                        .HasColumnType("text");
+
                     b.Property<string>("DailyStoryTime")
                         .IsRequired()
                         .HasMaxLength(5)
@@ -382,6 +385,9 @@ namespace CrossChat.Data.Migrations
                     b.Property<string>("LinkedInstagramBusinessId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<int>("MaxAnswerMessagesCount")
+                        .HasColumnType("integer");
 
                     b.Property<string>("PageAccessToken")
                         .HasColumnType("text");

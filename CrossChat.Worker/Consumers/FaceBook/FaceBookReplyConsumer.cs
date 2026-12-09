@@ -105,6 +105,24 @@ namespace CrossChat.Worker.Consumers.FaceBook
 					}
 				}
 
+				// === ПРОВЕРКА СУТОЧНОГО ЛИМИТА ОТВЕТОВ (ЗА ПОСЛЕДНИЕ 24 ЧАСА) ===
+				var startOfPeriodUtc = DateTime.UtcNow.AddDays(-1);
+				var messageCount = await _db.InboxMessages
+					.AsNoTracking()
+					.CountAsync(m => m.ConversationId == conversation.Id &&
+									 !m.IsIncoming &&
+									 m.IsSentByBot &&
+									 m.CreatedAtUtc >= startOfPeriodUtc);
+
+				if (messageCount > bot.MaxAnswerMessagesCount)
+				{
+					await _console.LogWarning($"Аккаунт {msg.SenderId} превысил лимит сообщений: {messageCount}/{bot.MaxAnswerMessagesCount} (бот на паузе до завтра)", bot.UserId, bot.Id);
+					await _redis.StringSetAsync(processingKey, "done", TimeSpan.FromMinutes(10), When.NotExists);
+					return;
+				}
+
+				bool isLastMessageForToday = (messageCount == bot.MaxAnswerMessagesCount);
+
 				// 2. Скачиваем ВСЮ пачку сообщений, накопившихся за всё время печати
 				var messages = await _faceBookService.GetMessagesBySenderIdAsync(bot.PageId, msg.SenderId, bot.PageAccessToken, 15);
 				if (messages == null || !messages.Any()) return;
@@ -142,13 +160,37 @@ namespace CrossChat.Worker.Consumers.FaceBook
 				}
 				else if (mode == 1)
 				{
-					replyText = await _aiService.GetAnswerAsync(bot.SystemPrompt, chatHistory, null);
+					var effectiveSystemPrompt = bot.SystemPrompt ?? "Ты ассистент на странице Facebook. Отвечай вежливо.";
+
+					if (isLastMessageForToday)
+					{
+						var farewellInstruction = !string.IsNullOrWhiteSpace(bot.DailyLimitPrompt)
+							? bot.DailyLimitPrompt
+							: "Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан. Обязательно ответь на вопрос собеседника, но в конце мягко и естественно попрощайся до завтра в своем стиле. Отвечай строго на языке собеседника!";
+
+						effectiveSystemPrompt += $"\n\n{farewellInstruction}";
+						_logger.LogInformation("👋 [Facebook Reply] Генерируем персонализированное прощание ИИ для {SenderId}", msg.SenderId);
+					}
+
+					replyText = await _aiService.GetAnswerAsync(effectiveSystemPrompt, chatHistory, null);
 				}
 				else if (mode == 3)
 				{
 					try
 					{
-						replyText = await _aiService.GetAnswerAsync(bot.SystemPrompt, chatHistory, null);
+						var effectiveSystemPrompt = bot.SystemPrompt ?? "Ты ассистент на странице Facebook. Отвечай вежливо.";
+
+						if (isLastMessageForToday)
+						{
+							var farewellInstruction = !string.IsNullOrWhiteSpace(bot.DailyLimitPrompt)
+								? bot.DailyLimitPrompt
+								: "Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан. Обязательно ответь на вопрос собеседника, но в конце мягко и естественно попрощайся до завтра в своем стиле. Отвечай строго на языке собеседника!";
+
+							effectiveSystemPrompt += $"\n\n{farewellInstruction}";
+							_logger.LogInformation("👋 [Facebook Reply] Генерируем персонализированное прощание ИИ для {SenderId}", msg.SenderId);
+						}
+
+						replyText = await _aiService.GetAnswerAsync(effectiveSystemPrompt, chatHistory, null);
 					}
 					catch (Exception aiEx)
 					{
@@ -179,6 +221,7 @@ namespace CrossChat.Worker.Consumers.FaceBook
 				// Отправляем ОДИН ответ на всю серию сообщений!
 				try
 				{
+					await _redis.StringSetAsync($"bot:replying:{msg.PageId}:{msg.SenderId}", "1", TimeSpan.FromSeconds(60));
 					bool sent = await _faceBookService.SendReplyAsync(msg.SenderId, replyText, bot.PageAccessToken);
 					if (sent)
 					{

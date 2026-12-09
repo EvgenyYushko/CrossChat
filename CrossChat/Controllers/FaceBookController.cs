@@ -524,6 +524,8 @@ namespace CrossChat.Controllers
 			bool isDirectEnabled,
 			int directReplyMode,
 			string? directTemplates,
+			int maxAnswerMessagesCount,
+			string? dailyLimitPrompt,
 			bool isCommentsEnabled,
 			int commentReplyMode,
 			string? commentTemplates,
@@ -555,6 +557,9 @@ namespace CrossChat.Controllers
 				settings.IsStoryOverlayTextEnabled = isStoryOverlayTextEnabled;
 				settings.StoryOverlayText = storyOverlayText;
 				settings.ProfileId = profileId;
+
+				settings.MaxAnswerMessagesCount = maxAnswerMessagesCount >= 0 ? maxAnswerMessagesCount : 100;
+				settings.DailyLimitPrompt = string.IsNullOrWhiteSpace(dailyLimitPrompt) ? null : dailyLimitPrompt.Trim();
 
 				await _db.SaveChangesAsync();
 				_logger.LogInformation($"[Facebook] Все настройки обновлены для '{settings.PageName}'.");
