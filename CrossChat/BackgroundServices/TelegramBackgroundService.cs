@@ -2,62 +2,78 @@ using CrossChat.Data;
 using CrossChat.Integrations.Interfaces;
 using CrossChat.Integrations.Models;
 using Microsoft.EntityFrameworkCore;
+using WTelegram;
 
-namespace CrossChat.BackgroundServices
+namespace CrossChat.BackgroundServices;
+
+public class TelegramBackgroundService : BackgroundService
 {
-	public class TelegramBackgroundService : BackgroundService
+	private readonly ITelegramUserBotService _telegramUserBotService;
+	private readonly IServiceScopeFactory _serviceScopeFactory;
+	private readonly ILogger<TelegramBackgroundService> _logger;
+	private readonly List<Client> _activeClients = new();
+
+	public TelegramBackgroundService(
+		ITelegramUserBotService telegramUserBotService,
+		IServiceScopeFactory serviceScopeFactory,
+		ILogger<TelegramBackgroundService> logger)
 	{
-		private readonly ITelegramUserBotService _telegramUserBotService;
-		private AppDbContext _db;
-		private readonly IServiceScopeFactory _serviceScopeFactory;
+		_telegramUserBotService = telegramUserBotService;
+		_serviceScopeFactory = serviceScopeFactory;
+		_logger = logger;
+	}
 
-		public TelegramBackgroundService(ITelegramUserBotService telegramUserBotService
-			, IServiceScopeFactory serviceScopeFactory
-			)
+	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+	{
+		try
 		{
-			_telegramUserBotService = telegramUserBotService;
-			_serviceScopeFactory = serviceScopeFactory;
-		}
+			using var scope = _serviceScopeFactory.CreateScope();
+			var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-		protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-		{
-			using (var scope = _serviceScopeFactory.CreateScope())
+			var bots = await db.TelegramUsersBotSettings
+				.AsNoTracking()
+				.Where(b => b.IsActive)
+				.ToListAsync(stoppingToken);
+
+			foreach (var bot in bots)
 			{
-				// Достаем наш новый сервис публикации
-				_db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-				var bots = await _db.TelegramUsersBotSettings.Where(b => b.IsActive).ToListAsync();
-
-				foreach (var bot in bots)
+				try
 				{
-					var dto = new UserBotDto()
+					var dto = new UserBotDto
 					{
+						Id = bot.Id,
 						AuthKey = bot.AuthKey,
 						DcId = bot.DcId,
-						Id = bot.Id,
 						ProxyHost = bot.ProxyHost,
-						ProxyPass = bot.ProxyPass,
 						ProxyPort = bot.ProxyPort,
 						ProxyUser = bot.ProxyUser,
-						TgUserId = bot.UserId,
+						ProxyPass = bot.ProxyPass,
+						TgUserId = bot.TgUserId, // ИСПРАВЛЕНО: было bot.UserId!
 						SessionBytes = bot.SessionData
 					};
 
 					var client = await _telegramUserBotService.CreateAndConnectAsync(dto);
+					if (client == null) continue; // Development режим
 
-					// Навешиваем событие прослушивания
-					//client.OnUpdates += async (update) =>
-					//{
-					//	if (update is TL.UpdateShortMessage msg)
-					//	{
-					//		// Кидаем в очередь на ответ через ИИ
-					//	}
-					//};
+					_activeClients.Add(client);
+					_logger.LogInformation("✅ [Telegram UserBot] Бот #{BotId} (@{User}) запущен.", bot.Id, bot.TgUserName);
 				}
-
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "❌ [Telegram UserBot] Не удалось запустить бота #{BotId}", bot.Id);
+				}
 			}
 
-			await Task.Delay(-1, stoppingToken);
+			await Task.Delay(Timeout.Infinite, stoppingToken);
+		}
+		catch (OperationCanceledException) { }
+		finally
+		{
+			foreach (var client in _activeClients)
+			{
+				try { client.Dispose(); } catch { }
+			}
+			_activeClients.Clear();
 		}
 	}
 }
