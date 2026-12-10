@@ -1240,7 +1240,7 @@ namespace CrossChat.Controllers
 			await _db.SaveChangesAsync();
 
 			// 3. Сбрасываем кэш контекста и 20-минутный кулдаун в Redis, чтобы можно было тестить сразу
-			await _redis.KeyDeleteAsync($"ig:user_context:{customer.InstagramSenderId}");
+			await _redis.KeyDeleteAsync($"ig:user_context:{customer.InstagramSettingsId}:{customer.InstagramSenderId}");
 			if (!string.IsNullOrEmpty(customer.InstagramSettings.InstagramBusinessId))
 			{
 				await _redis.KeyDeleteAsync($"media:cooldown:{customer.InstagramSettings.InstagramBusinessId}:{customer.InstagramSenderId}");

@@ -571,7 +571,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 					}
 				}
 
-				shouldExtractPersonalFact = decision.ContainsPersonalFactProb >= 0.60;
+				shouldExtractPersonalFact = decision.ContainsPersonalFactProb >= 0.35;
 
 				// 5. СМАЙЛИК, СТИКЕР ИЛИ "ОК, СПАСИБО" -> СТАВИМ РЕАКЦИЮ И ВЫХОДИМ,
 				// ТОЛЬКО ЕСЛИ НЕ НУЖНО ОТПРАВЛЯТЬ НИ МЕДИА, НИ ГОЛОСОВОЕ!
@@ -611,7 +611,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 			// Запрос к ИИ
 			var systemPrompt = settings.SystemPrompt ?? "Ты полезный помощник.";
 
-			var contextRedisKey = $"ig:user_context:{senderId}";
+			var contextRedisKey = $"ig:user_context:{settings.Id}:{senderId}";
 			string? userContextInfo = await _redis.StringGetAsync(contextRedisKey);
 
 			if (string.IsNullOrEmpty(userContextInfo))
@@ -643,6 +643,19 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 
 			systemPrompt += "\n\nKeep this information in mind when responding. For example, whether you are mutual subscribers. If not, ask him to subscribe.\n"
 				+ userContextInfo;
+
+			var localNow = DateTimeNow;
+			string dayPeriod = localNow.Hour switch
+			{
+				>= 5 and < 12 => "morning",
+				>= 12 and < 17 => "afternoon",
+				>= 17 and < 23 => "evening",
+				_ => "late night"
+			};
+
+			systemPrompt +=
+				$"\n\nCURRENT LOCAL TIME FOR YOU: {localNow.ToString("dddd, MMM d, yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)} ({dayPeriod}). " +
+				"Use this silently to keep your mood, greetings, and excuses realistic for this time of day and day of week (do NOT randomly state the exact clock time unless asked).";
 
 			if (isLastMessageForToday)
 			{
@@ -1038,7 +1051,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 				$"Latest user message(s):\n{latestBlock}\n\n" +
 				"Task:\n" +
 				"Extract any NEW lasting personal facts about the user from the latest message(s) " +
-				"(real name, city/country, job/occupation, hobbies, pets, relationships, birthday/plans, stable preferences) " +
+				"(real name, age, city/country/travel, job/occupation, hobbies, pets, relationships, birthday/plans, stable preferences) " +
 				"and merge them with existing facts.\n" +
 				"Rules:\n" +
 				"- Replace outdated/conflicting facts (e.g. if user moved to a new city, update it).\n" +
