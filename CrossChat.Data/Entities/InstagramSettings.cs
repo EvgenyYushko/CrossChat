@@ -87,5 +87,8 @@ public class InstagramSettings
 	// Список @username или SenderId через запятую / с новой строки
 	public string? BotWhitelist { get; set; }
 
+	// Ставить официальную метку ИИ (is_ai_generated=true) при публикации постов/Reels/каруселей
+	public bool IsAiLabelEnabled { get; set; } = false;
+
 	public ICollection<InstagramMediaCategory> MediaCategories { get; set; } = new List<InstagramMediaCategory>();
 }

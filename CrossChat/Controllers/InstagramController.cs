@@ -165,7 +165,8 @@ namespace CrossChat.Controllers
 			bool isAutoMediaEnabled,
 			int botFilterMode = 0,
 			string? botWhitelist = null,
-			string? commentTemplatesEn = null
+			string? commentTemplatesEn = null,
+			bool isAiLabelEnabled = false
 			)
 		{
 			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -197,6 +198,7 @@ namespace CrossChat.Controllers
 				settings.IsActive = newIsActiveStatus;
 				settings.IsDirectEnabled = isDirectEnabled;
 				settings.IsCommentsEnabled = isCommentsEnabled;
+				settings.IsAiLabelEnabled = isAiLabelEnabled;
 
 				settings.SystemPrompt = systemPrompt ?? "";
 				settings.CommentPrompt = commentPrompt ?? "";

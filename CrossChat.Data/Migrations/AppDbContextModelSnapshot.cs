@@ -752,6 +752,9 @@ namespace CrossChat.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsAiLabelEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsAutoMediaEnabled")
                         .HasColumnType("boolean");
 

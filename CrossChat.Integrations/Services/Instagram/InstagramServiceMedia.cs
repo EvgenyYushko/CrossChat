@@ -14,7 +14,8 @@ namespace CrossChat.Integrations.Services;
 
 public partial class InstagramService
 {
-	public async Task<CreateMediaResult> CreateMediaAsync(List<string> base64Strings, string accessToken, string caption = null, string? locationId = null)
+	public async Task<CreateMediaResult> CreateMediaAsync(List<string> base64Strings, string accessToken, string caption = null, string? locationId = null,
+		bool isAiGenerated = false)
 	{
 		if (base64Strings == null || base64Strings.Count == 0)
 			throw new ArgumentException("Список изображений не может быть пустым");
@@ -29,11 +30,11 @@ public partial class InstagramService
 
 			if (base64Strings.Count == 1)
 			{
-				containerResult = await CreateSingleMediaContainerAsync(base64Strings[0], caption, tempFilesTracker, accessToken, locationId);
+				containerResult = await CreateSingleMediaContainerAsync(base64Strings[0], caption, tempFilesTracker, accessToken, locationId, isAiGenerated);
 			}
 			else if (base64Strings.Count <= 10)
 			{
-				containerResult = await CreateCarouselContainerAsync(base64Strings, caption, tempFilesTracker, accessToken, locationId);
+				containerResult = await CreateCarouselContainerAsync(base64Strings, caption, tempFilesTracker, accessToken, locationId, isAiGenerated);
 			}
 			else
 			{
@@ -163,17 +164,20 @@ public partial class InstagramService
 		}
 	}
 
-	private async Task<ContainerResult> CreateSingleMediaContainerAsync(string base64String, string caption, List<string> tempFilesTracker, string accessToken, string? locationId = null)
+	private async Task<ContainerResult> CreateSingleMediaContainerAsync(string base64String, string caption, List<string> tempFilesTracker, string accessToken, string? locationId = null,
+		bool isAiGenerated = false)
 	{
 		try
 		{
+			bool stripMetadata = !isAiGenerated;
+
 			_logger.LogInformation("CreateSingleMediaContainerAsync - Start. LocationId: '{LocId}'", locationId);
 			// Если это файл на диске — не прогоняем через Base64 фиксер!
 			string mediaPayload = File.Exists(base64String)
-				? base64String
-				: InstagramAspectRatioFixer.FixAspectRatioIfNeeded(base64String);
+			   ? base64String
+			   : InstagramAspectRatioFixer.FixAspectRatioIfNeeded(base64String, stripMetadata);
 
-			var (mediaUrl, localPath) = await SaveMediaLocallyAsync(mediaPayload);
+			var (mediaUrl, localPath) = await SaveMediaLocallyAsync(mediaPayload, stripMetadata);
 
 			// Добавляем в список на удаление ТОЛЬКО если файл создали мы сами, а не фасад!
 			if (!File.Exists(base64String))
@@ -191,13 +195,16 @@ public partial class InstagramService
 					? $"&location_id={locId}"
 					: "";
 
-				if (mediaUrl.EndsWith(".mp4"))
+				string aiParam = isAiGenerated ? "&is_ai_generated=true" : "";
+
+				if (mediaUrl.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
 				{
 					return $"me/media?video_url={Uri.EscapeDataString(mediaUrl)}" +
 						   $"&caption={Uri.EscapeDataString(caption ?? "")}" +
 						   "&media_type=REELS" +
 						   "&share_to_feed=true" +
 						   locParam +
+						   aiParam +
 						   $"&access_token={accessToken}";
 				}
 				else
@@ -205,6 +212,7 @@ public partial class InstagramService
 					return $"me/media?image_url={Uri.EscapeDataString(mediaUrl)}" +
 						   $"&caption={Uri.EscapeDataString(caption ?? "")}" +
 						   locParam +
+						   aiParam +
 						   $"&access_token={accessToken}";
 				}
 			}
@@ -241,10 +249,13 @@ public partial class InstagramService
 		}
 	}
 
-	private async Task<ContainerResult> CreateCarouselContainerAsync(List<string> base64Strings, string caption, List<string> tempFilesTracker, string accessToken, string? locationId = null)
+	private async Task<ContainerResult> CreateCarouselContainerAsync(List<string> base64Strings, string caption, List<string> tempFilesTracker, string accessToken, string? locationId = null,
+		bool isAiGenerated = false)
 	{
 		try
 		{
+			bool stripMetadata = !isAiGenerated;
+
 			_logger.LogInformation("CreateCarouselContainerAsync - Start");
 			var childrenIds = new List<string>();
 
@@ -252,9 +263,9 @@ public partial class InstagramService
 			{
 				string mediaPayload = File.Exists(base64String)
 					? base64String
-					: InstagramAspectRatioFixer.FixAspectRatioIfNeeded(base64String);
+					: InstagramAspectRatioFixer.FixAspectRatioIfNeeded(base64String, stripMetadata);
 
-				var (mediaUrl, localPath) = await SaveMediaLocallyAsync(mediaPayload);
+				var (mediaUrl, localPath) = await SaveMediaLocallyAsync(mediaPayload, stripMetadata);
 
 				if (!File.Exists(base64String))
 				{
@@ -294,6 +305,11 @@ public partial class InstagramService
 			formData.Add(new StringContent("CAROUSEL"), "media_type");
 			formData.Add(new StringContent(caption ?? ""), "caption");
 
+			if (isAiGenerated)
+			{
+				formData.Add(new StringContent("true"), "is_ai_generated");
+			}
+
 			// Прикрепляем геолокацию ко всей карусели
 			if (!string.IsNullOrEmpty(locationId))
 			{
@@ -323,7 +339,7 @@ public partial class InstagramService
 		}
 	}
 
-	private async Task<(string PublicUrl, string LocalPath)> SaveMediaLocallyAsync(string mediaInput)
+	private async Task<(string PublicUrl, string LocalPath)> SaveMediaLocallyAsync(string mediaInput, bool stripAiMetadata = true)
 	{
 		string tempFolder = _siteSettings.TempFolder;
 		if (!Directory.Exists(tempFolder)) Directory.CreateDirectory(tempFolder);
@@ -336,7 +352,7 @@ public partial class InstagramService
 			string existingFileName = Path.GetFileName(mediaInput);
 
 			// Если это видео — срезаем метку ИИ
-			if (existingFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+			if (stripAiMetadata && existingFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
 			{
 				await VideoService.StripAiMetadataAsync(mediaInput, _logger);
 			}
@@ -367,7 +383,7 @@ public partial class InstagramService
 		byte[] fileBytes = Convert.FromBase64String(cleanBase64);
 		await File.WriteAllBytesAsync(localPath, fileBytes);
 
-		if (extension == ".mp4")
+		if (stripAiMetadata && extension == ".mp4")
 		{
 			await VideoService.StripAiMetadataAsync(localPath, _logger);
 		}

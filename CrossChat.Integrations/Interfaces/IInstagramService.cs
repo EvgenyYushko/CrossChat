@@ -70,7 +70,12 @@ namespace CrossChat.Integrations.Interfaces
 
 
 		// Media part
-		Task<CreateMediaResult> CreateMediaAsync(List<string> base64Strings, string accessToken, string caption, string locationId);
+		Task<CreateMediaResult> CreateMediaAsync(
+			List<string> base64Strings,
+			string accessToken,
+			string caption,
+			string? locationId,
+			bool isAiGenerated = false);
 
 		Task<string> PublishStoryFromBase64(string base64Img, string accessToken);
 
