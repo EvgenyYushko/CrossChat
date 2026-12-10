@@ -641,7 +641,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 				_logger.LogInformation("💾 [Profile Context] Досье клиента @{User} сохранено в БД!", customer.Username);
 			}
 
-			systemPrompt += "\n\nKeep this information in mind when responding. For example, whether you are mutual subscribers. If not, ask him to subscribe.\n"
+			systemPrompt += "\n\nKeep this profile info in mind. If he is not subscribed yet, you may tease him to follow you at most once in the conversation when it fits naturally—never nag repeatedly.\n"
 				+ userContextInfo;
 
 			var localNow = DateTimeNow;
@@ -656,6 +656,47 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 			systemPrompt +=
 				$"\n\nCURRENT LOCAL TIME FOR YOU: {localNow.ToString("dddd, MMM d, yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)} ({dayPeriod}). " +
 				"Use this silently to keep your mood, greetings, and excuses realistic for this time of day and day of week (do NOT randomly state the exact clock time unless asked).";
+
+			// 🌡️ ТЕМПЕРАТУРА ЗНАКОМСТВА И ПАУЗА С ПОСЛЕДНЕГО ОБЩЕНИЯ (1 SQL-запрос)
+			var relationshipStats = await _db.BotResponseLogs
+				.AsNoTracking()
+				.Where(l => l.CustomerId == customer.Id)
+				.GroupBy(l => l.CustomerId)
+				.Select(g => new
+				{
+					TotalReplies = g.Count(),
+					LastReplyAt = g.Max(l => (DateTime?)l.RespondedAt)
+				})
+				.FirstOrDefaultAsync(context.CancellationToken);
+
+			int totalReplies = relationshipStats?.TotalReplies ?? 0;
+			DateTime? lastReplyAt = relationshipStats?.LastReplyAt;
+
+			var relationshipHints = new List<string>();
+
+			if (totalReplies == 0)
+			{
+				relationshipHints.Add("This is your very first time chatting with this person — make an intriguing, warm first impression.");
+			}
+			else if (totalReplies >= 15)
+			{
+				relationshipHints.Add($"You have already exchanged {totalReplies}+ messages before — treat them with warm familiarity like a favorite regular, never like a stranger.");
+			}
+
+			if (lastReplyAt.HasValue)
+			{
+				double daysSinceLastReply = (DateTimeNow - lastReplyAt.Value).TotalDays;
+				if (daysSinceLastReply >= 3)
+				{
+					int fullDays = (int)daysSinceLastReply;
+					relationshipHints.Add($"They haven't texted you in {fullDays} days — lightly tease them for disappearing or act cutely happy they're back.");
+				}
+			}
+
+			if (relationshipHints.Count > 0)
+			{
+				systemPrompt += "\n\nRELATIONSHIP CONTEXT:\n- " + string.Join("\n- ", relationshipHints);
+			}
 
 			if (isLastMessageForToday)
 			{
