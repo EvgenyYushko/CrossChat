@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Threading.RateLimiting;
 using CrossChat.Data;
 using CrossChat.Data.Entities;
+using CrossChat.Integrations.Enums;
 using CrossChat.Integrations.Helpers;
 using CrossChat.Integrations.Interfaces;
 using CrossChat.Integrations.Interfaces.Google;
@@ -200,7 +201,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 			int unreadCount = 0;
 			foreach (var msg in messages) { if (msg.From.Id != businessAccountId) unreadCount++; else break; }
 
-			int networkTypeInstagram = 1;
+			int networkTypeInstagram = (int)NetworkType.Instagram;
 			var conversation = await _inboxService.GetOrCreateConversationAsync(
 				settings.ProfileId,
 				networkTypeInstagram,
@@ -268,6 +269,11 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 				{
 					await _console.LogInfo($"👤 Диалог с @{customer.Username} в ручном режиме. Бот молчит.");
 					return;
+				}
+				else
+				{
+					// Пауза истекла — сбрасываем флаг в БД, чтобы в UI Инбокса диалог не светился как перехваченный
+					await _inboxService.ToggleHumanTakeoverAsync(conversation.Id, false);
 				}
 			}
 
@@ -485,7 +491,15 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 					.TakeLast(Math.Max(1, unreadCount))
 					.Any(m => m.Text.Contains("[voice message]", StringComparison.OrdinalIgnoreCase));
 
-				if (decision.ShouldVoiceReplyProb >= 0.75)
+				if (isLastMessageForToday)
+				{
+					shouldRespondWithVoice = false;
+					if (decision.ShouldVoiceReplyProb >= 0.75)
+					{
+						await _console.LogInfo("👋 [Farewell] Прощальное сообщение отправляем текстом (чтобы ссылка на Telegram была кликабельной).");
+					}
+				}
+				else if (decision.ShouldVoiceReplyProb >= 0.75)
 				{
 					var voiceSetting = settings.Profile?.VoiceSetting;
 					if (voiceSetting == null || !voiceSetting.IsActive)
@@ -561,7 +575,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 
 				// 5. СМАЙЛИК, СТИКЕР ИЛИ "ОК, СПАСИБО" -> СТАВИМ РЕАКЦИЮ И ВЫХОДИМ,
 				// ТОЛЬКО ЕСЛИ НЕ НУЖНО ОТПРАВЛЯТЬ НИ МЕДИА, НИ ГОЛОСОВОЕ!
-				if (decision.NeedsReplyProb < 0.45 && selectedMediaToSend == null && !shouldRespondWithVoice)
+				if (decision.NeedsReplyProb < 0.45 && selectedMediaToSend == null && !shouldRespondWithVoice && !isLastMessageForToday)
 				{
 					await _console.Log($"💬 [Decision 1] Текстовый ответ для @{customer.Username} не требуется ({decision.NeedsReplyProb:P0}). Ставим реакцию.");
 

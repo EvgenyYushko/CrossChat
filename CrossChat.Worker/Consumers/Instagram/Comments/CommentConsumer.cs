@@ -50,51 +50,52 @@ namespace CrossChat.Worker.Consumers.Instagram.Comments
 				return;
 			}
 
-			// 3. Ищем настройки аккаунта
-			var settings = await _db.InstagramSettings
-				.AsNoTracking()
-				.FirstOrDefaultAsync(s => s.InstagramBusinessId == msg.BusinessAccountId);
-
-			if (settings == null || !settings.IsActive || string.IsNullOrEmpty(settings.AccessToken) || !settings.IsCommentsEnabled)
+			try
 			{
-				_logger.LogInformation("[Comment] Игнорируем коммент. Бот выключен или не настроен.");
-				return;
-			}
-
-			// 2Б. ЕДИНЫЙ ИГНОР-ЛИСТ (из AI Диалогов)
-			if (!string.IsNullOrEmpty(msg.Username))
-			{
-				string normUser = InstagramWhitelistHelper.NormalizeToken(msg.Username);
-				bool isIgnoredUser = await _db.InstagramBotCustomers
+				// 2. Ищем настройки аккаунта
+				var settings = await _db.InstagramSettings
 					.AsNoTracking()
-					.AnyAsync(c => c.InstagramSettingsId == settings.Id &&
-								   c.IsIgnored &&
-								   c.Username != null &&
-								   c.Username.ToLower() == normUser);
+					.FirstOrDefaultAsync(s => s.InstagramBusinessId == msg.BusinessAccountId);
 
-				if (isIgnoredUser)
+				if (settings == null || !settings.IsActive || string.IsNullOrEmpty(settings.AccessToken) || !settings.IsCommentsEnabled)
 				{
-					await _console.LogInfo($"🚫 [Comment] @{msg.Username} в игнор-листе — коммент пропущен.", settings.UserId, settings.Id);
+					_logger.LogInformation("[Comment] Игнорируем коммент. Бот выключен или не настроен.");
 					return;
 				}
-			}
 
-			// 3. ПРАВИЛО: НЕ БОЛЕЕ 1 ОТВЕТА ОДНОМУ ПОЛЬЗОВАТЕЛЮ ПОД ОДНИМ ПОСТОМ (24 часа)
-			if (!string.IsNullOrEmpty(msg.MediaId))
-			{
-				var userPostKey = $"lock:ig_comment_user:{msg.MediaId}:{msg.Username}";
-				if (!await _redis.StringSetAsync(userPostKey, "answered", TimeSpan.FromHours(24), When.NotExists))
+				// 2Б. ЕДИНЫЙ ИГНОР-ЛИСТ (из AI Диалогов)
+				if (!string.IsNullOrEmpty(msg.Username))
+				{
+					string normUser = InstagramWhitelistHelper.NormalizeToken(msg.Username);
+					bool isIgnoredUser = await _db.InstagramBotCustomers
+						.AsNoTracking()
+						.AnyAsync(c => c.InstagramSettingsId == settings.Id &&
+									   c.IsIgnored &&
+									   c.Username != null &&
+									   c.Username.ToLower() == normUser);
+
+					if (isIgnoredUser)
+					{
+						await _console.LogInfo($"🚫 [Comment] @{msg.Username} в игнор-листе — коммент пропущен.", settings.UserId, settings.Id);
+						return;
+					}
+				}
+
+				// 3. ПРОВЕРКА ПРАВИЛА: НЕ БОЛЕЕ 1 ОТВЕТА ОДНОМУ ПОЛЬЗОВАТЕЛЮ ПОД ОДНИМ ПОСТОМ (24 часа)
+				// (Только проверяем! Запишем ключ только после фактической отправки ответа)
+				string? userPostKey = !string.IsNullOrEmpty(msg.MediaId)
+					? $"lock:ig_comment_user:{msg.MediaId}:{msg.Username}"
+					: null;
+
+				if (userPostKey != null && await _redis.KeyExistsAsync(userPostKey))
 				{
 					_logger.LogInformation("[Comment] Мы уже отвечали пользователю @{User} под постом {MediaId}. Пропускаем.", msg.Username, msg.MediaId);
 					return;
 				}
-			}
 
-			int replyMode = settings.CommentReplyMode > 0 ? settings.CommentReplyMode : 2;
-			string? replyText = null;
+				int replyMode = settings.CommentReplyMode > 0 ? settings.CommentReplyMode : 2;
+				string? replyText = null;
 
-			try
-			{
 				await _console.Log($"Обработка комментария от @{msg.Username}: '{msg.Text}' (Режим: {replyMode})", settings.UserId, settings.Id);
 
 				bool isAllowedForAi = settings.BotFilterMode != 1 ||
@@ -152,23 +153,37 @@ namespace CrossChat.Worker.Consumers.Instagram.Comments
 				// =========================================================================
 				int humanPauseSeconds = Random.Shared.Next(20, 36);
 				_logger.LogInformation("[Comment] ⏳ Пауза {Sec}с перед отправкой ответа для @{User}...", humanPauseSeconds, msg.Username);
-				await Task.Delay(TimeSpan.FromSeconds(humanPauseSeconds));
+				await Task.Delay(TimeSpan.FromSeconds(humanPauseSeconds), context.CancellationToken);
 
 				// 5. Отправляем ответ в Инстаграм
-				await _instaService.ReplyToCommentAsync(msg.CommentId, replyText, settings.AccessToken);
+				var replyId = await _instaService.ReplyToCommentAsync(msg.CommentId, replyText, settings.AccessToken);
+				if (string.IsNullOrEmpty(replyId))
+				{
+					await _console.LogWarning($"⚠️ Не удалось отправить ответ на комментарий @{msg.Username} ({msg.CommentId}).", settings.UserId, settings.Id);
+					return;
+				}
+
+				// Фиксируем 24ч лимит на пользователя под постом ТОЛЬКО после реальной отправки
+				if (userPostKey != null)
+				{
+					await _redis.StringSetAsync(userPostKey, "answered", TimeSpan.FromHours(24));
+				}
+
 				await _console.Log($"✅ Ответили на комментарий @{msg.Username}: «{replyText}»", settings.UserId, settings.Id);
 			}
 			catch (Exception ex)
 			{
-				await _console.LogError($"Ошибка при ответе на коммент {msg.CommentId}: {ex.Message}", settings.UserId, settings.Id);
-				throw; // Пробрасываем ошибку для ретрая в MassTransit
+				// Снимаем лок, чтобы Retry / DelayedRedelivery MassTransit реально сработали!
+				await _redis.KeyDeleteAsync(lockKey);
+				_logger.LogError(ex, "[Comment] Ошибка при ответе на коммент {CommentId}", msg.CommentId);
+				throw;
 			}
 		}
 
 		private async Task<string?> GenerateAiCommentReply(InstagramSettings settings, InstagramCommentReceived msg)
 		{
 			var fullPrompt = settings.CommentPrompt ?? "";
-			fullPrompt += $"\nYou are replying to a PUBLIC COMMENT on Instagram. User @{msg.Username} wrote: '{msg.Text}'. Reply politely, naturally, and concisely.";
+			fullPrompt += $"\nYou are replying to a PUBLIC COMMENT on Instagram. User @{msg.Username} wrote: '{msg.Text}'. Reply naturally and concisely in your persona.";
 
 			return await _aiService.GeminiRequest(fullPrompt, null);
 		}

@@ -1,4 +1,5 @@
 using CrossChat.Data;
+using CrossChat.Integrations.Enums;
 using CrossChat.Integrations.Interfaces;
 using CrossChat.Worker.Contracts;
 using MassTransit;
@@ -48,7 +49,7 @@ public class WebhookConsumer : IConsumer<InstagramMessageReceived>
 					.AsNoTracking()
 					.FirstOrDefaultAsync(c => c.InstagramSettingsId == settings.Id && c.InstagramSenderId == senderId);
 
-				int networkTypeInstagram = 1;
+				int networkTypeInstagram = (int)NetworkType.Instagram;
 				var conversation = await _inboxService.GetOrCreateConversationAsync(
 					settings.ProfileId,
 					networkTypeInstagram,
