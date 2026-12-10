@@ -16,18 +16,25 @@ namespace CrossChat.Integrations.Services
 			if (!File.Exists(videoPath)) return false;
 
 			string directory = Path.GetDirectoryName(videoPath)!;
-			string cleanFileName = $"clean_{Path.GetFileName(videoPath)}";
+			string cleanFileName = $"clean_{Guid.NewGuid():N}.mp4";
 			string cleanPath = Path.Combine(directory, cleanFileName);
 
 			try
 			{
-				// -y : перезаписывать файл назначения
-				// -map_metadata -1 : удалить все глобальные и потоковые метаданные (C2PA)
-				// -c copy : скопировать видео/аудио потоки без пережатия (0.1 секунды)
+				// 1. -map_metadata -1 : снос всех контейнерных метаданных (C2PA, XMP)
+				// 2. -vf "noise=c0s=1.5:c0f=u" : микро-шум по пикселям для сбива скрытых водяных знаков ИИ
+				// 3. -crf 17 -preset veryfast : эталонное качество без видимых потерь (visually lossless)
+				// 4. -c:a copy : чистый исходный звук без пережатия
+				// 5. -threads 1 : защита памяти и CPU на сервере
+				var arguments = $"-y -nostdin -i \"{videoPath}\" -map_metadata -1 " +
+								$"-vf \"noise=c0s=1.5:c0f=u\" " +
+								$"-c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -threads 1 " +
+								$"-c:a copy -movflags +faststart \"{cleanPath}\"";
+
 				var startInfo = new ProcessStartInfo
 				{
 					FileName = "ffmpeg",
-					Arguments = $"-y -i \"{videoPath}\" -map_metadata -1 -c copy \"{cleanPath}\"",
+					Arguments = arguments,
 					RedirectStandardOutput = true,
 					RedirectStandardError = true,
 					UseShellExecute = false,
@@ -37,18 +44,16 @@ namespace CrossChat.Integrations.Services
 				using var process = new Process { StartInfo = startInfo };
 				process.Start();
 
-				// Читаем stderr, чтобы предотвратить дедлок процесса
 				var errorTask = process.StandardError.ReadToEndAsync();
 				await process.WaitForExitAsync();
 				string errorOutput = await errorTask;
 
 				if (process.ExitCode == 0 && File.Exists(cleanPath))
 				{
-					// Заменяем исходный файл очищенным
 					File.Delete(videoPath);
 					File.Move(cleanPath, videoPath);
 
-					logger?.LogInformation("✅ Метаданные ИИ успешно удалены из видео: {Path}", videoPath);
+					logger?.LogInformation("✅ [FFmpeg] Видео полностью очищено от метаданных и скрытых вотермарков ИИ (CRF 17): {Path}", videoPath);
 					return true;
 				}
 
@@ -58,7 +63,7 @@ namespace CrossChat.Integrations.Services
 			catch (Exception ex)
 			{
 				logger?.LogError(ex, "❌ Ошибка при вызове FFmpeg для очистки метаданных видео: {Path}", videoPath);
-				return false; // В случае ошибки публикуем оригинальный файл как есть
+				return false;
 			}
 			finally
 			{
