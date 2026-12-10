@@ -176,7 +176,10 @@ namespace CrossChat.Integrations.Services
 			if (string.IsNullOrWhiteSpace(postId) || string.IsNullOrWhiteSpace(text))
 				return null;
 
-			string url = $"https://graph.facebook.com/v24.0/{postId}/comments";
+			string targetId = postId;
+			// Если вдруг префикс потерялся, а вызывающий код передал pageId в самом токене/контексте,
+			// но с правкой в FacebookPublisher targetPostId всегда будет содержать '_'
+			string url = $"https://graph.facebook.com/v24.0/{targetId}/comments";
 
 			var postData = new Dictionary<string, string>
 			{

@@ -95,17 +95,23 @@ namespace CrossChat.Worker.Publishers
 				}
 			}
 
-			// === 5. [НОВОЕ] ПУБЛИКАЦИЯ ПЕРВОГО КОММЕНТАРИЯ ===
+			// === 5. ПУБЛИКАЦИЯ ПЕРВОГО КОММЕНТАРИЯ ===
 			if (!string.IsNullOrWhiteSpace(state.FirstComment) && !string.IsNullOrEmpty(publishedPostId))
 			{
 				try
 				{
 					await _console.Log("Публикация первого комментария к публикации Facebook...", settings.UserId, state.BotId);
 
-					// Небольшая задержка 2 сек для индексации поста в ленте Facebook
-					await Task.Delay(2000);
+					// Если опубликован Reel или видео без префикса страницы — склеиваем в {PageId}_{PostId}
+					string targetPostId = publishedPostId.Contains("_")
+						? publishedPostId
+						: $"{settings.PageId}_{publishedPostId}";
 
-					var commentId = await _service.CreateCommentAsync(publishedPostId, state.FirstComment.Trim(), settings.PageAccessToken);
+					// Для видео/Reels даём Meta 4-5 секунд на финализацию видео в ленте страницы
+					int delayMs = videoItem != null ? 5000 : 2000;
+					await Task.Delay(delayMs);
+
+					var commentId = await _service.CreateCommentAsync(targetPostId, state.FirstComment.Trim(), settings.PageAccessToken);
 					if (!string.IsNullOrEmpty(commentId))
 					{
 						await _console.Log("Первый комментарий в Facebook успешно опубликован!", settings.UserId, state.BotId);
