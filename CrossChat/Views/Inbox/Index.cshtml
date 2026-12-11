@@ -260,6 +260,47 @@
             min-height: 0;
             width: 100%;
             overflow: hidden;
+            position: relative;
+        }
+
+        /* ОВЕРЛЕЙ DRAG-AND-DROP В ОТКРЫТОМ ЧАТЕ */
+        .chat-drop-overlay {
+            display: none;
+            position: absolute;
+            inset: 10px;
+            z-index: 200;
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            border: 2px dashed var(--accent-color, #6366f1);
+            border-radius: 16px;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 10px;
+            color: #ffffff;
+            text-align: center;
+            padding: 20px;
+            pointer-events: none; /* Важно: чтобы оверлей не мигал при движении мыши */
+        }
+
+            .chat-drop-overlay.visible {
+                display: flex;
+            }
+
+        .chat-drop-icon {
+            font-size: 3rem;
+            line-height: 1;
+        }
+
+        .chat-drop-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+        }
+
+        .chat-drop-sub {
+            font-size: 0.82rem;
+            color: #cbd5e1;
         }
 
         /* ШАПКА ДИАЛОГА */
@@ -1647,6 +1688,13 @@
 
             <!-- Активный диалог -->
             <div id="activeChatWrapper" class="active-chat-wrapper" style="display: none;">
+
+                <!-- Оверлей при перетаскивании файла -->
+                <div id="chatDropOverlay" class="chat-drop-overlay">
+                    <div class="chat-drop-icon">📥</div>
+                    <div class="chat-drop-title">Отпустите файл для отправки в чат</div>
+                    <div class="chat-drop-sub">Поддерживаются фото, видео и аудио (до 100 МБ)</div>
+                </div>
 
                 <!-- Компактная шапка чата без наложений -->
                 <div class="chat-header">
@@ -3838,9 +3886,109 @@
             }
         }
 
-        // Проверяем иконку при запуске страницы:
+        // === DRAG-AND-DROP И ВСТАВКА (CTRL+V) МЕДИА В ОТКРЫТЫЙ ЧАТ ===
+        function isAllowedMediaFile(file) {
+            if (!file) return false;
+            if (file.type && (
+                file.type.startsWith('image/') ||
+                file.type.startsWith('video/') ||
+                file.type.startsWith('audio/'))) {
+                return true;
+            }
+            const name = (file.name || '').toLowerCase();
+            return /\.(jpg|jpeg|png|webp|gif|bmp|mp4|mov|m4v|avi|webm|mp3|ogg|wav|m4a)$/.test(name);
+        }
+
+        async function sendDroppedOrPastedFile(file) {
+            if (!currentConversationId) {
+                alert("Сначала выберите диалог!");
+                return;
+            }
+            if (currentMediaUploadXhr) {
+                alert("Дождитесь завершения отправки текущего файла!");
+                return;
+            }
+            if (!isAllowedMediaFile(file)) {
+                alert("Неподдерживаемый формат файла. Разрешены только фото, видео и аудио.");
+                return;
+            }
+
+            const fakeInput = { files: [file], value: '' };
+            await uploadAndSendMedia(fakeInput);
+        }
+
+        function initInboxDragAndDrop() {
+            const chatWrapper = document.getElementById('activeChatWrapper');
+            const dropOverlay = document.getElementById('chatDropOverlay');
+            const messageInput = document.getElementById('messageInput');
+            if (!chatWrapper || !dropOverlay) return;
+
+            let dragCounter = 0;
+
+            const hasFiles = (e) =>
+                e.dataTransfer &&
+                e.dataTransfer.types &&
+                Array.from(e.dataTransfer.types).includes('Files');
+
+            // Запрещаем браузеру открывать файл во вкладке, если отпустили чуть мимо чата
+            window.addEventListener('dragover', (e) => {
+                if (hasFiles(e)) e.preventDefault();
+            });
+            window.addEventListener('drop', (e) => {
+                if (hasFiles(e)) e.preventDefault();
+            });
+
+            chatWrapper.addEventListener('dragenter', (e) => {
+                if (!currentConversationId || !hasFiles(e)) return;
+                e.preventDefault();
+                dragCounter++;
+                dropOverlay.classList.add('visible');
+            });
+
+            chatWrapper.addEventListener('dragover', (e) => {
+                if (!currentConversationId || !hasFiles(e)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+            });
+
+            chatWrapper.addEventListener('dragleave', (e) => {
+                if (!hasFiles(e)) return;
+                dragCounter = Math.max(0, dragCounter - 1);
+                if (dragCounter === 0) {
+                    dropOverlay.classList.remove('visible');
+                }
+            });
+
+            chatWrapper.addEventListener('drop', async (e) => {
+                if (!hasFiles(e)) return;
+                e.preventDefault();
+                e.stopPropagation();
+
+                dragCounter = 0;
+                dropOverlay.classList.remove('visible');
+
+                const files = e.dataTransfer?.files;
+                if (files && files.length > 0) {
+                    await sendDroppedOrPastedFile(files[0]);
+                }
+            });
+
+            // Бонус: вставка картинки/скриншота по Ctrl+V прямо в поле ввода
+            if (messageInput) {
+                messageInput.addEventListener('paste', async (e) => {
+                    const files = e.clipboardData?.files;
+                    if (files && files.length > 0 && isAllowedMediaFile(files[0])) {
+                        e.preventDefault();
+                        await sendDroppedOrPastedFile(files[0]);
+                    }
+                });
+            }
+        }
+
+        // Проверяем иконку и включаем Drag-and-Drop при запуске страницы:
         document.addEventListener('DOMContentLoaded', () => {
             updateInboxThemeIcon();
+            initInboxDragAndDrop();
         });
 
     </script>
