@@ -117,11 +117,11 @@ namespace CrossChat.Integrations.Services
 			}
 			else
 			{
-				// Иначе декодируем Base64 (для обратной совместимости)
 				string cleanBase64 = videoItem.Contains(",") ? videoItem.Split(',')[1] : videoItem;
 				try
 				{
 					videoBytes = Convert.FromBase64String(cleanBase64);
+					videoBytes = await VideoService.StripAiMetadataAsync(videoBytes, null);
 				}
 				catch (FormatException)
 				{

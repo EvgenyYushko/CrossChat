@@ -30,12 +30,25 @@ namespace CrossChat.Worker.Publishers
 
 			await _console.Log($"Начало отправки поста в страницу {settings.PageName}.", settings.UserId, state.BotId);
 
-			bool isVideo(string s) => s.StartsWith("data:video", StringComparison.OrdinalIgnoreCase) || s.Contains("video/") || s.EndsWith(".mp4") || s.EndsWith(".mov");
-			bool isAudio(string s) => s.StartsWith("data:audio", StringComparison.OrdinalIgnoreCase) || s.Contains("audio/") || s.EndsWith(".ogg") || s.EndsWith(".mp3");
+			bool isVideo(string s) =>
+				s.StartsWith("data:video", StringComparison.OrdinalIgnoreCase) ||
+				s.Contains("video/", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".mov", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".m4v", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".avi", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".webm", StringComparison.OrdinalIgnoreCase);
+
+			bool isAudio(string s) =>
+				s.StartsWith("data:audio", StringComparison.OrdinalIgnoreCase) ||
+				s.Contains("audio/", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
+
 			bool isImage(string s) => !isAudio(s) && !isVideo(s);
 
 			var videoItem = images?.FirstOrDefault(isVideo);
-			var photoItems = images?.Where(s => !isVideo(s)).ToList() ?? new List<string>();
+			var photoItems = images?.Where(isImage).ToList() ?? new List<string>();
 
 			bool postSuccess = false;
 			string? publishedPostId = null;
