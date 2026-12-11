@@ -42,8 +42,16 @@ namespace CrossChat.Worker.Publishers
 				channel.ChannelTitle, channel.CustomUrl);
 
 			// 2. Ищем видео и возможную обложку (картинку)
-			bool isVideo(string s) => s.StartsWith("data:video", StringComparison.OrdinalIgnoreCase) || s.Contains("video/") || s.EndsWith(".mp4") || s.EndsWith(".mov");
-			bool isImage(string s) => !isVideo(s) && !s.Contains("audio/");
+			bool isVideo(string s) =>
+				s.StartsWith("data:video", StringComparison.OrdinalIgnoreCase) ||
+				s.Contains("video/", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".mov", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".m4v", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".avi", StringComparison.OrdinalIgnoreCase) ||
+				s.EndsWith(".webm", StringComparison.OrdinalIgnoreCase);
+
+			bool isImage(string s) => !isVideo(s) && !s.Contains("audio/", StringComparison.OrdinalIgnoreCase);
 
 			var videoItem = images?.FirstOrDefault(isVideo);
 			var coverImageItem = images?.FirstOrDefault(isImage); // Картинка для кастомного постера
@@ -147,8 +155,7 @@ namespace CrossChat.Worker.Publishers
 				try
 				{
 					_logger.LogInformation("[YouTube] Найдено изображение обложки. Загрузка постера для видео {VideoId}...", videoId);
-					string imgBase64 = coverImageItem.Contains(",") ? coverImageItem.Split(',')[1] : coverImageItem;
-					byte[] coverBytes = Convert.FromBase64String(imgBase64);
+					byte[] coverBytes = InstagramAspectRatioFixer.CleanAndPrepareImageBytes(coverImageItem);
 
 					await _youTubeService.SetThumbnailAsync(videoId, coverBytes, channel.AccessToken!);
 				}
