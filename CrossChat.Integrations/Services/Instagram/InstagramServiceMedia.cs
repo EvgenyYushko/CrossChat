@@ -171,16 +171,17 @@ public partial class InstagramService
 		{
 			bool stripMetadata = !isAiGenerated;
 
-			_logger.LogInformation("CreateSingleMediaContainerAsync - Start. LocationId: '{LocId}'", locationId);
-			// Если это файл на диске — не прогоняем через Base64 фиксер!
-			string mediaPayload = File.Exists(base64String)
-			   ? base64String
-			   : InstagramAspectRatioFixer.FixAspectRatioIfNeeded(base64String, stripMetadata);
+			var (mediaPayload, cleanTempPath) = InstagramAspectRatioFixer.PrepareImageForInstagram(
+				base64String,
+				_siteSettings.TempFolder,
+				stripMetadata);
+
+			if (!string.IsNullOrEmpty(cleanTempPath))
+				tempFilesTracker.Add(cleanTempPath);
 
 			var (mediaUrl, localPath) = await SaveMediaLocallyAsync(mediaPayload, stripMetadata);
 
-			// Добавляем в список на удаление ТОЛЬКО если файл создали мы сами, а не фасад!
-			if (!File.Exists(base64String))
+			if (!File.Exists(mediaPayload))
 			{
 				tempFilesTracker.Add(localPath);
 			}
@@ -197,7 +198,7 @@ public partial class InstagramService
 
 				string aiParam = isAiGenerated ? "&is_ai_generated=true" : "";
 
-				if (mediaUrl.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+				if (IsVideoPathOrUrl(mediaUrl))
 				{
 					return $"me/media?video_url={Uri.EscapeDataString(mediaUrl)}" +
 						   $"&caption={Uri.EscapeDataString(caption ?? "")}" +
@@ -261,18 +262,22 @@ public partial class InstagramService
 
 			foreach (var base64String in base64Strings)
 			{
-				string mediaPayload = File.Exists(base64String)
-					? base64String
-					: InstagramAspectRatioFixer.FixAspectRatioIfNeeded(base64String, stripMetadata);
+				var (mediaPayload, cleanTempPath) = InstagramAspectRatioFixer.PrepareImageForInstagram(
+					base64String,
+					_siteSettings.TempFolder,
+					stripMetadata);
+
+				if (!string.IsNullOrEmpty(cleanTempPath))
+					tempFilesTracker.Add(cleanTempPath);
 
 				var (mediaUrl, localPath) = await SaveMediaLocallyAsync(mediaPayload, stripMetadata);
 
-				if (!File.Exists(base64String))
+				if (!File.Exists(mediaPayload))
 				{
 					tempFilesTracker.Add(localPath);
 				}
 
-				bool isVideo = mediaUrl.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
+				bool isVideo = IsVideoPathOrUrl(mediaUrl);
 				string childUrl = isVideo
 					? $"me/media?video_url={Uri.EscapeDataString(mediaUrl)}&media_type=VIDEO&is_carousel_item=true&access_token={accessToken}"
 					: $"me/media?image_url={Uri.EscapeDataString(mediaUrl)}&is_carousel_item=true&access_token={accessToken}";
@@ -351,8 +356,7 @@ public partial class InstagramService
 		{
 			string existingFileName = Path.GetFileName(mediaInput);
 
-			// Если это видео — срезаем метку ИИ
-			if (stripAiMetadata && existingFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+			if (stripAiMetadata && IsVideoPathOrUrl(mediaInput))
 			{
 				await VideoService.StripAiMetadataAsync(mediaInput, _logger);
 			}
@@ -869,6 +873,12 @@ public partial class InstagramService
 		{
 			_logger.LogError($"Ошибка при очистке старых файлов: {ex.Message}");
 		}
+	}
+
+	private static bool IsVideoPathOrUrl(string value)
+	{
+		var ext = Path.GetExtension(value.Split('?')[0]).ToLowerInvariant();
+		return ext is ".mp4" or ".mov" or ".m4v" or ".avi" or ".webm";
 	}
 
 	#region Models
