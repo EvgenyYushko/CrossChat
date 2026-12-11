@@ -15,20 +15,18 @@ namespace CrossChat.Integrations.Services
 		{
 			if (!File.Exists(videoPath)) return false;
 
+			await _videoCompressionSemaphore.WaitAsync();
+
 			string directory = Path.GetDirectoryName(videoPath)!;
 			string cleanFileName = $"clean_{Guid.NewGuid():N}.mp4";
 			string cleanPath = Path.Combine(directory, cleanFileName);
 
 			try
 			{
-				// 1. -map_metadata -1 : снос всех контейнерных метаданных (C2PA, XMP)
-				// 2. -vf "noise=c0s=1.5:c0f=u" : микро-шум по пикселям для сбива скрытых водяных знаков ИИ
-				// 3. -crf 17 -preset veryfast : эталонное качество без видимых потерь (visually lossless)
-				// 4. -c:a copy : чистый исходный звук без пережатия
-				// 5. -threads 1 : защита памяти и CPU на сервере
+				// -preset ultrafast + -threads 1 : минимальное потребление RAM на Render
 				var arguments = $"-y -nostdin -i \"{videoPath}\" -map_metadata -1 " +
 								$"-vf \"noise=c0s=1.5:c0f=u\" " +
-								$"-c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -threads 1 " +
+								$"-c:v libx264 -crf 18 -preset ultrafast -pix_fmt yuv420p -threads 1 " +
 								$"-c:a copy -movflags +faststart \"{cleanPath}\"";
 
 				var startInfo = new ProcessStartInfo
@@ -53,7 +51,7 @@ namespace CrossChat.Integrations.Services
 					File.Delete(videoPath);
 					File.Move(cleanPath, videoPath);
 
-					logger?.LogInformation("✅ [FFmpeg] Видео полностью очищено от метаданных и скрытых вотермарков ИИ (CRF 17): {Path}", videoPath);
+					logger?.LogInformation("✅ [FFmpeg] Видео полностью очищено от метаданных и скрытых вотермарков ИИ: {Path}", videoPath);
 					return true;
 				}
 
@@ -71,6 +69,7 @@ namespace CrossChat.Integrations.Services
 				{
 					try { File.Delete(cleanPath); } catch { }
 				}
+				_videoCompressionSemaphore.Release();
 			}
 		}
 

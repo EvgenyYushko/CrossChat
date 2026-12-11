@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Quartz;
+using StackExchange.Redis;
 using static CrossChat.Worker.Helpers.TimeZoneHelper;
 
 namespace CrossChat.Worker.Jobs
@@ -18,10 +19,10 @@ namespace CrossChat.Worker.Jobs
 		private readonly IHostEnvironment _env;
 		private readonly IServiceScopeFactory _scopeFactory;
 
-		public PostPublishingJob(IServiceScopeFactory scopeFactory
-			, ILogger<PostPublishingJob> logger
-			, IHostEnvironment env
-			)
+		public PostPublishingJob(
+			IServiceScopeFactory scopeFactory,
+			ILogger<PostPublishingJob> logger,
+			IHostEnvironment env)
 		{
 			_scopeFactory = scopeFactory;
 			_logger = logger;
@@ -43,7 +44,6 @@ namespace CrossChat.Worker.Jobs
 				var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
 				// === ЗАЩИТА ОТ ЗАЛПОВОГО СПАМА (СЕРВЕР БЫЛ ВЫКЛЮЧЕН) ===
-				// Если пост запланирован более 24 часов назад — отменяем авто-публикацию
 				var maxAllowedDelay = TimeSpan.FromHours(24);
 				var expiredThreshold = now - maxAllowedDelay;
 
@@ -63,11 +63,13 @@ namespace CrossChat.Worker.Jobs
 					await db.SaveChangesAsync();
 				}
 
-				// Берем только АКТУАЛЬНЫЕ посты (ShowDate <= now И не старше 24 часов)
+				// Берем только АКТУАЛЬНЫЕ посты в строгом порядке времени
 				pendingStateIds = await db.NetworkStates
 					.Where(ns => ns.Status == (int)SocialStatus.Pending &&
 								 ns.Post.ShowDate <= now &&
 								 ns.Post.ShowDate >= expiredThreshold)
+					.OrderBy(ns => ns.Post.ShowDate)
+					.ThenBy(ns => ns.Id)
 					.Select(ns => ns.Id)
 					.ToListAsync();
 			}
@@ -76,42 +78,57 @@ namespace CrossChat.Worker.Jobs
 
 			_logger.LogInformation("Найдено {Count} публикаций для отправки.", pendingStateIds.Count);
 
-			// 2. Обрабатываем публикации параллельно. 
-			// Каждый поток получает СОБСТВЕННЫЙ изолированный DbContext!
-			await Parallel.ForEachAsync(pendingStateIds, new ParallelOptions { MaxDegreeOfParallelism = 5 }, async (stateId, ct) =>
+			// СТРОГО ПО ОЧЕРЕДИ (MaxDegreeOfParallelism = 1): защищает RAM Render от 4x FFmpeg и 4x видео в памяти!
+			await Parallel.ForEachAsync(pendingStateIds, new ParallelOptions { MaxDegreeOfParallelism = 1 }, async (stateId, ct) =>
 			{
-				// Создаем отдельный независимый скоуп для этого конкретного потока
 				using var scope = _scopeFactory.CreateScope();
 				var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-				var publisher = scope.ServiceProvider.GetRequiredService<SocialPublicationFacade>(); // Ваш сервис публикации
+				var publisher = scope.ServiceProvider.GetRequiredService<SocialPublicationFacade>();
+				var postService = scope.ServiceProvider.GetRequiredService<IPostService>();
+				var redis = scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
 
-				// Загружаем пост строго для текущего потока
 				var state = await db.NetworkStates
 					.Include(ns => ns.Post)
 					.ThenInclude(p => p.Media)
 					.FirstOrDefaultAsync(ns => ns.Id == stateId, ct);
 
-				if (state == null) return;
+				if (state == null || state.Status != (int)SocialStatus.Pending) return;
+
+				string attemptKey = $"post_publish_attempts:{state.Id}";
 
 				try
 				{
+					// ЗАЩИТА ОТ БЕСКОНЕЧНОГО ЦИКЛА OOM-РЕСТАРТОВ:
+					long attempts = await redis.StringIncrementAsync(attemptKey);
+					if (attempts == 1)
+					{
+						await redis.KeyExpireAsync(attemptKey, TimeSpan.FromHours(1));
+					}
+
+					if (attempts > 2)
+					{
+						_logger.LogError("🛑 [Crash Guard] Публикация {StateId} (Post {PostId}, сеть {Net}) падала {Attempts} раз(а). Помечаем Error, чтобы не валить сервер.",
+							state.Id, state.PostId, state.NetworkType, attempts);
+						state.Status = (int)SocialStatus.Error;
+						postService.InvalidateCache(state.PostId);
+						return;
+					}
+
 					_logger.LogInformation("Запуск публикации поста {PostId} в сеть {NetType} (BotId: {BotId})",
 						state.PostId, state.NetworkType, state.BotId);
 
-					// Вызываем публикацию в соцсеть
 					await publisher.PublishToSocialNetworkAsync(state);
 
-					// Успешная публикация
 					state.Status = (int)SocialStatus.Published;
-
-					// ВАЖНО: Сбрасываем кэш в оперативной памяти, чтобы там не зависал статус Pending!
-					var postService = scope.ServiceProvider.GetRequiredService<IPostService>();
+					await redis.KeyDeleteAsync(attemptKey);
 					postService.InvalidateCache(state.PostId);
 				}
 				catch (Exception ex)
 				{
 					_logger.LogError(ex, "Ошибка при публикации поста {PostId} в сеть {NetType}", state.PostId, state.NetworkType);
 					state.Status = (int)SocialStatus.Error;
+					await redis.KeyDeleteAsync(attemptKey);
+					postService.InvalidateCache(state.PostId);
 				}
 				finally
 				{
