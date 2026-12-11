@@ -27,53 +27,53 @@ public class TelegramBackgroundService : BackgroundService
 	{
 		try
 		{
-			using var scope = _serviceScopeFactory.CreateScope();
-			var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+			//using var scope = _serviceScopeFactory.CreateScope();
+			//var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-			var bots = await db.TelegramUsersBotSettings
-				.AsNoTracking()
-				.Where(b => b.IsActive)
-				.ToListAsync(stoppingToken);
+			//var bots = await db.TelegramUsersBotSettings
+			//	.AsNoTracking()
+			//	.Where(b => b.IsActive)
+			//	.ToListAsync(stoppingToken);
 
-			foreach (var bot in bots)
-			{
-				try
-				{
-					var dto = new UserBotDto
-					{
-						Id = bot.Id,
-						AuthKey = bot.AuthKey,
-						DcId = bot.DcId,
-						ProxyHost = bot.ProxyHost,
-						ProxyPort = bot.ProxyPort,
-						ProxyUser = bot.ProxyUser,
-						ProxyPass = bot.ProxyPass,
-						TgUserId = bot.TgUserId, // ИСПРАВЛЕНО: было bot.UserId!
-						SessionBytes = bot.SessionData
-					};
+			//foreach (var bot in bots)
+			//{
+			//	try
+			//	{
+			//		var dto = new UserBotDto
+			//		{
+			//			Id = bot.Id,
+			//			AuthKey = bot.AuthKey,
+			//			DcId = bot.DcId,
+			//			ProxyHost = bot.ProxyHost,
+			//			ProxyPort = bot.ProxyPort,
+			//			ProxyUser = bot.ProxyUser,
+			//			ProxyPass = bot.ProxyPass,
+			//			TgUserId = bot.TgUserId, // ИСПРАВЛЕНО: было bot.UserId!
+			//			SessionBytes = bot.SessionData
+			//		};
 
-					var client = await _telegramUserBotService.CreateAndConnectAsync(dto);
-					if (client == null) continue; // Development режим
+			//		var client = await _telegramUserBotService.CreateAndConnectAsync(dto);
+			//		if (client == null) continue; // Development режим
 
-					_activeClients.Add(client);
-					_logger.LogInformation("✅ [Telegram UserBot] Бот #{BotId} (@{User}) запущен.", bot.Id, bot.TgUserName);
-				}
-				catch (Exception ex)
-				{
-					_logger.LogError(ex, "❌ [Telegram UserBot] Не удалось запустить бота #{BotId}", bot.Id);
-				}
-			}
+			//		_activeClients.Add(client);
+			//		_logger.LogInformation("✅ [Telegram UserBot] Бот #{BotId} (@{User}) запущен.", bot.Id, bot.TgUserName);
+			//	}
+			//	catch (Exception ex)
+			//	{
+			//		_logger.LogError(ex, "❌ [Telegram UserBot] Не удалось запустить бота #{BotId}", bot.Id);
+			//	}
+			//}
 
-			await Task.Delay(Timeout.Infinite, stoppingToken);
+			//await Task.Delay(Timeout.Infinite, stoppingToken);
 		}
 		catch (OperationCanceledException) { }
 		finally
 		{
-			foreach (var client in _activeClients)
-			{
-				try { client.Dispose(); } catch { }
-			}
-			_activeClients.Clear();
+			//foreach (var client in _activeClients)
+			//{
+			//	try { client.Dispose(); } catch { }
+			//}
+			//_activeClients.Clear();
 		}
 	}
 }
