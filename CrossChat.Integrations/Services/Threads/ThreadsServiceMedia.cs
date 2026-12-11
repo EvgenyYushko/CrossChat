@@ -50,13 +50,11 @@ namespace CrossChat.Integrations.Services
 				// 2. ОДИНОЧНОЕ МЕДИА (1 фото или 1 видео)
 				else if (imagesBase64.Count == 1)
 				{
-					var (mediaUrl, localPath) = await SaveMediaLocallyAsync(imagesBase64.First());
-					if (!File.Exists(imagesBase64.First()))
+					var (mediaUrl, localPath, shouldDelete, isVideo) = await SaveMediaLocallyAsync(imagesBase64.First());
+					if (shouldDelete)
 					{
 						tempFilesTracker.Add(localPath);
 					}
-
-					bool isVideo = mediaUrl.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
 
 					var singleMediaUrl = $"https://graph.threads.net/v1.0/me/threads?access_token={accessToken}";
 
@@ -97,13 +95,11 @@ namespace CrossChat.Integrations.Services
 
 					foreach (var base64Item in imagesBase64.Take(10))
 					{
-						var (mediaUrl, localPath) = await SaveMediaLocallyAsync(base64Item);
-						if (!File.Exists(base64Item))
+						var (mediaUrl, localPath, shouldDelete, isVideo) = await SaveMediaLocallyAsync(base64Item);
+						if (shouldDelete)
 						{
 							tempFilesTracker.Add(localPath);
 						}
-
-						bool isVideo = mediaUrl.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
 
 						var itemUrl = $"https://graph.threads.net/v1.0/me/threads?access_token={accessToken}";
 
@@ -288,57 +284,81 @@ namespace CrossChat.Integrations.Services
 			}
 		}
 
-		private async Task<(string PublicUrl, string LocalPath)> SaveMediaLocallyAsync(string mediaInput)
+		private static bool IsVideoInput(string input)
+		{
+			if (string.IsNullOrWhiteSpace(input)) return false;
+
+			if (File.Exists(input))
+			{
+				var ext = Path.GetExtension(input).ToLowerInvariant();
+				return ext is ".mp4" or ".mov" or ".m4v" or ".avi" or ".webm";
+			}
+
+			if (input.Contains("video/mp4", StringComparison.OrdinalIgnoreCase) ||
+				input.Contains("video/", StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+
+			var urlExt = Path.GetExtension(input.Split('?')[0]).ToLowerInvariant();
+			return urlExt is ".mp4" or ".mov" or ".m4v" or ".avi" or ".webm";
+		}
+
+		private async Task<(string PublicUrl, string LocalPath, bool ShouldDelete, bool IsVideo)> SaveMediaLocallyAsync(string mediaInput)
 		{
 			string tempFolder = _siteSettings.TempFolder;
 			if (!Directory.Exists(tempFolder)) Directory.CreateDirectory(tempFolder);
 
-			// =========================================================================
-			// 1. ЕСЛИ ЭТО УЖЕ ЛОКАЛЬНЫЙ ФАЙЛ НА ДИСКЕ (пришел из фасада):
-			// =========================================================================
-			if (File.Exists(mediaInput))
-			{
-				string existingFileName = Path.GetFileName(mediaInput);
+			bool isVideo = IsVideoInput(mediaInput);
 
-				// Если это видео — срезаем метку ИИ через FFmpeg
-				if (existingFileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+			// =========================================================================
+			// 1. ВИДЕО (локальный файл от фасада или Base64)
+			// =========================================================================
+			if (isVideo)
+			{
+				if (File.Exists(mediaInput))
 				{
-					await VideoService.StripAiMetadataAsync(mediaInput, _logger);
+					string ext = Path.GetExtension(mediaInput).ToLowerInvariant();
+					if (ext == ".mp4")
+					{
+						await VideoService.StripAiMetadataAsync(mediaInput, _logger);
+						string fileName = Path.GetFileName(mediaInput);
+						return ($"{_siteSettings.AppUrl.TrimEnd('/')}/temp_media/{fileName}", mediaInput, false, true);
+					}
+					else
+					{
+						// Если пришло .mov/.webm — копируем в новый .mp4 и чистим через FFmpeg (тогда Threads точно примет URL)
+						string mp4FileName = $"{Guid.NewGuid():N}.mp4";
+						string mp4Path = Path.Combine(tempFolder, mp4FileName);
+						File.Copy(mediaInput, mp4Path, overwrite: true);
+						await VideoService.StripAiMetadataAsync(mp4Path, _logger);
+						return ($"{_siteSettings.AppUrl.TrimEnd('/')}/temp_media/{mp4FileName}", mp4Path, true, true);
+					}
 				}
+				else
+				{
+					string cleanBase64 = mediaInput.Contains(",") ? mediaInput.Split(',')[1] : mediaInput;
+					string fileName = $"{Guid.NewGuid():N}.mp4";
+					string localPath = Path.Combine(tempFolder, fileName);
 
-				string existingPublicUrl = $"{_siteSettings.AppUrl.TrimEnd('/')}/temp_media/{existingFileName}";
-				return (existingPublicUrl, mediaInput);
+					await File.WriteAllBytesAsync(localPath, Convert.FromBase64String(cleanBase64));
+					await VideoService.StripAiMetadataAsync(localPath, _logger);
+
+					return ($"{_siteSettings.AppUrl.TrimEnd('/')}/temp_media/{fileName}", localPath, true, true);
+				}
 			}
 
 			// =========================================================================
-			// 2. ЕСЛИ ЭТО BASE64 (для легких фото):
+			// 2. ФОТО (и файлы > 3 МБ, и Base64 < 3 МБ) — всегда чистим через ImageSharp
 			// =========================================================================
-			string extension = ".jpg";
-			string cleanBase64 = mediaInput;
+			byte[] cleanImageBytes = InstagramAspectRatioFixer.CleanAndPrepareImageBytes(mediaInput);
+			string imgFileName = $"th_{Guid.NewGuid():N}.jpg";
+			string imgLocalPath = Path.Combine(tempFolder, imgFileName);
 
-			if (mediaInput.Contains(","))
-			{
-				var parts = mediaInput.Split(',');
-				var metaInfo = parts[0].ToLower();
-				cleanBase64 = parts[1];
+			await File.WriteAllBytesAsync(imgLocalPath, cleanImageBytes);
 
-				if (metaInfo.Contains("video/mp4") || metaInfo.Contains("video/")) extension = ".mp4";
-				else if (metaInfo.Contains("image/png")) extension = ".png";
-			}
-
-			string fileName = $"{Guid.NewGuid()}{extension}";
-			string localPath = Path.Combine(tempFolder, fileName);
-
-			byte[] fileBytes = Convert.FromBase64String(cleanBase64);
-			await File.WriteAllBytesAsync(localPath, fileBytes);
-
-			if (extension == ".mp4")
-			{
-				await VideoService.StripAiMetadataAsync(localPath, _logger);
-			}
-
-			string publicUrl = $"{_siteSettings.AppUrl.TrimEnd('/')}/temp_media/{fileName}";
-			return (publicUrl, localPath);
+			string publicUrl = $"{_siteSettings.AppUrl.TrimEnd('/')}/temp_media/{imgFileName}";
+			return (publicUrl, imgLocalPath, true, false);
 		}
 
 		/// <summary>
