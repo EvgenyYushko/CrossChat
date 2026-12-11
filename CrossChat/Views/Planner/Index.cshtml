@@ -1085,6 +1085,31 @@
             /* Предотвращает передачу скролла на страницу календаря */
             overscroll-behavior: contain;
         }
+
+        /* ГЛОБАЛЬНЫЙ ОВЕРЛЕЙ DRAG-AND-DROP ДЛЯ ОКНА ПОСТА */
+        .planner-drop-overlay {
+            display: none;
+            position: fixed;
+            inset: 16px;
+            z-index: 2500;
+            background: rgba(15, 23, 42, 0.84);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 3px dashed var(--accent-color, #6366f1);
+            border-radius: 22px;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 12px;
+            color: #ffffff;
+            text-align: center;
+            padding: 24px;
+            pointer-events: none; /* Чтобы не мигало при движении мыши */
+        }
+
+            .planner-drop-overlay.visible {
+                display: flex;
+            }
     </style>
 }
 
@@ -1138,6 +1163,13 @@
 
     <!-- Модальное окно -->
     <div id="postModal">
+        <!-- Оверлей при перетаскивании файлов в любое место -->
+        <div id="plannerDropOverlay" class="planner-drop-overlay">
+            <div style="font-size: 3.5rem; line-height: 1;">📥</div>
+            <div style="font-size: 1.2rem; font-weight: 700;">Отпустите файлы, чтобы прикрепить к посту</div>
+            <div style="font-size: 0.85rem; color: #cbd5e1;">Можно перетащить сразу несколько фото, видео или аудио</div>
+        </div>
+
         <div class="modal-card">
 
             <button class="close-modal-btn" onclick="closeModal()">&times;</button>
@@ -2696,48 +2728,118 @@
                 });
                 calendar.render();
 
-                // Инициализация Drag and Drop
-                const dropZone = document.getElementById('dropZone');
+                // Инициализация глобального Drag and Drop по всему окну модалки + Ctrl+V
                 const fileInput = document.getElementById('fileInput');
+                const postModalElem = document.getElementById('postModal');
+                const plannerDropOverlay = document.getElementById('plannerDropOverlay');
 
-                if (dropZone && fileInput) {
-                    // Предотвращение стандартных событий браузера
-                    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
-                        dropZone.addEventListener(eventName, e => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                        }, false);
-                    });
+                function isAllowedPlannerFile(file) {
+                    if (!file) return false;
+                    if (file.type && (
+                        file.type.startsWith('image/') ||
+                        file.type.startsWith('video/') ||
+                        file.type.startsWith('audio/'))) {
+                        return true;
+                    }
+                    const name = (file.name || '').toLowerCase();
+                    return /\.(jpg|jpeg|png|webp|gif|bmp|mp4|mov|m4v|avi|webm|mp3|ogg|wav|m4a)$/.test(name);
+                }
 
-                    // Подсветка зоны при перетаскивании
-                    ['dragenter', 'dragover'].forEach(eventName => {
-                        dropZone.addEventListener(eventName, () => dropZone.classList.add('highlight'), false);
-                    });
+                function appendFilesToPlanner(fileList) {
+                    if (!fileList || fileList.length === 0 || isImageEditingLocked || isUploading) return;
 
-                    ['dragleave', 'drop'].forEach(eventName => {
-                        dropZone.addEventListener(eventName, () => dropZone.classList.remove('highlight'), false);
-                    });
-
-                    // Обработка сброса файлов (игнорируем, если заблокировано)
-                    dropZone.addEventListener('drop', e => {
-                        if (isImageEditingLocked) return; // ЗАПРЕЩАЕМ Drag and Drop при блокировке!
-
-                        const dt = e.dataTransfer;
-                        const files = dt.files;
-                        if (files.length > 0) {
-                            for (let i = 0; i < files.length; i++) {
-                                selectedFiles.push(files[i]);
-                            }
-                            syncFileInput();
-                            renderGallery();
+                    let addedCount = 0;
+                    for (let i = 0; i < fileList.length; i++) {
+                        if (isAllowedPlannerFile(fileList[i])) {
+                            selectedFiles.push(fileList[i]);
+                            addedCount++;
                         }
-                    }, false);
+                    }
 
-                    // Обработка стандартного выбора файлов кликом (игнорируем, если заблокировано)
+                    if (addedCount > 0) {
+                        syncFileInput();
+                        renderGallery();
+                    } else {
+                        alert('Неподдерживаемый формат. Разрешены фото, видео и аудио.');
+                    }
+                }
+
+                if (postModalElem && plannerDropOverlay) {
+                    let modalDragCounter = 0;
+
+                    const hasFiles = (e) =>
+                        e.dataTransfer &&
+                        e.dataTransfer.types &&
+                        Array.from(e.dataTransfer.types).includes('Files');
+
+                    const canAcceptDrop = () =>
+                        postModalElem.style.display === 'flex' &&
+                        !isImageEditingLocked &&
+                        !isUploading;
+
+                    // Защита от случайного открытия файла в браузере, если отпустили при открытой модалке
+                    window.addEventListener('dragover', (e) => {
+                        if (postModalElem.style.display === 'flex' && hasFiles(e)) {
+                            e.preventDefault();
+                        }
+                    });
+                    window.addEventListener('drop', (e) => {
+                        if (postModalElem.style.display === 'flex' && hasFiles(e)) {
+                            e.preventDefault();
+                        }
+                    });
+
+                    postModalElem.addEventListener('dragenter', (e) => {
+                        if (!canAcceptDrop() || !hasFiles(e)) return;
+                        e.preventDefault();
+                        modalDragCounter++;
+                        plannerDropOverlay.classList.add('visible');
+                    });
+
+                    postModalElem.addEventListener('dragover', (e) => {
+                        if (!hasFiles(e)) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = canAcceptDrop() ? 'copy' : 'none';
+                    });
+
+                    postModalElem.addEventListener('dragleave', (e) => {
+                        if (!hasFiles(e)) return;
+                        modalDragCounter = Math.max(0, modalDragCounter - 1);
+                        if (modalDragCounter === 0) {
+                            plannerDropOverlay.classList.remove('visible');
+                        }
+                    });
+
+                    postModalElem.addEventListener('drop', (e) => {
+                        if (!hasFiles(e)) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+
+                        modalDragCounter = 0;
+                        plannerDropOverlay.classList.remove('visible');
+
+                        if (canAcceptDrop()) {
+                            appendFilesToPlanner(e.dataTransfer?.files);
+                        }
+                    });
+
+                    // Бонус: вставка скриншотов/картинок по Ctrl+V при открытой модалке
+                    document.addEventListener('paste', (e) => {
+                        if (!canAcceptDrop()) return;
+                        const files = e.clipboardData?.files;
+                        if (files && files.length > 0 && isAllowedPlannerFile(files[0])) {
+                            e.preventDefault();
+                            appendFilesToPlanner(files);
+                        }
+                    });
+                }
+
+                // Стандартный выбор файлов кликом по зоне остаётся работать как раньше
+                if (fileInput) {
                     fileInput.addEventListener('change', function() {
-                        if (isImageEditingLocked) {
-                            this.value = ''; // Сбрасываем выбор
-                            return; // ЗАПРЕЩАЕМ ручной выбор при блокировке!
+                        if (isImageEditingLocked || isUploading) {
+                            this.value = '';
+                            return;
                         }
 
                         if (this.files.length > 0) {
