@@ -121,7 +121,7 @@ namespace CrossChat.Worker.Publishers
 						: $"{settings.PageId}_{publishedPostId}";
 
 					// Для видео/Reels даём Meta 4-5 секунд на финализацию видео в ленте страницы
-					int delayMs = videoItem != null ? 5000 : 2000;
+					int delayMs = videoItem != null ? 30000 : 4000;
 					await Task.Delay(delayMs);
 
 					var commentId = await _service.CreateCommentAsync(targetPostId, state.FirstComment.Trim(), settings.PageAccessToken);
