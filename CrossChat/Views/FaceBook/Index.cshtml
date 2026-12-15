@@ -540,6 +540,24 @@
                         </div>
                     </div>
 
+                    <!-- МЕТКА ИИ ДЛЯ FACEBOOK REELS -->
+                    <h4 style="margin-top: 30px; margin-bottom: 15px;">🎬 Публикации (Reels)</h4>
+                    <div class="switch-container" style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+                        <div>
+                            <label style="font-weight: 600; margin: 0; color: var(--text-main); cursor: pointer;" for="fbAiLabelToggle">
+                                🤖 Ставить метку ИИ (AI info) на Reels
+                            </label>
+                            <small style="display: block; color: var(--text-secondary); font-size: 0.78rem; margin-top: 4px;">
+                                Передаёт в Facebook флаг <code>is_ai_generated=true</code> только для видео Reels и не перекодирует их через FFmpeg. Фото, альбомы и сторис по-прежнему очищаются от тегов и выходят без метки.
+                            </small>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="fbAiLabelToggle" name="isAiLabelEnabled" value="true" @(Model.IsAiLabelEnabled ? "checked" : "")>
+                            <span class="slider"></span>
+                        </label>
+                        <input type="hidden" name="isAiLabelEnabled" value="false">
+                    </div>
+
                     <!-- 4. ПРИВЯЗКА К ПРОФИЛЮ -->
                     <div class="form-group" style="text-align:left; margin-bottom: 1.5rem; margin-top: 20px; width: 100%;">
                         <h4 style="margin-bottom: 8px;">Привязан к профилю</h4>

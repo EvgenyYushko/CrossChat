@@ -164,12 +164,22 @@ public partial class InstagramService
 		}
 	}
 
-	private async Task<ContainerResult> CreateSingleMediaContainerAsync(string base64String, string caption, List<string> tempFilesTracker, string accessToken, string? locationId = null,
+	private async Task<ContainerResult> CreateSingleMediaContainerAsync(
+		string base64String,
+		string caption,
+		List<string> tempFilesTracker,
+		string accessToken,
+		string? locationId = null,
 		bool isAiGenerated = false)
 	{
 		try
 		{
-			bool stripMetadata = !isAiGenerated;
+			_logger.LogInformation("CreateSingleMediaContainerAsync - Start. LocationId: '{LocId}'", locationId);
+
+			// Метку ИИ ставим ТОЛЬКО на видео (Reels). Для фото всегда чистим теги!
+			bool isVideo = InstagramAspectRatioFixer.IsVideoInput(base64String);
+			bool applyAiLabel = isAiGenerated && isVideo;
+			bool stripMetadata = !applyAiLabel;
 
 			var (mediaPayload, cleanTempPath) = InstagramAspectRatioFixer.PrepareImageForInstagram(
 				base64String,
@@ -188,17 +198,18 @@ public partial class InstagramService
 
 			await Task.Delay(500);
 
-			// Функция сборки URL с локацией или без нее
+			bool isReel = IsVideoPathOrUrl(mediaUrl);
+			bool sendAiFlag = isAiGenerated && isReel;
+
 			string BuildContainerUrl(string? locId)
 			{
-				// Проверяем, чтобы locationId был чисто числовым
 				string locParam = (!string.IsNullOrWhiteSpace(locId) && locId.All(char.IsDigit))
 					? $"&location_id={locId}"
 					: "";
 
-				string aiParam = isAiGenerated ? "&is_ai_generated=true" : "";
+				string aiParam = sendAiFlag ? "&is_ai_generated=true" : "";
 
-				if (IsVideoPathOrUrl(mediaUrl))
+				if (isReel)
 				{
 					return $"me/media?video_url={Uri.EscapeDataString(mediaUrl)}" +
 						   $"&caption={Uri.EscapeDataString(caption ?? "")}" +
@@ -213,7 +224,6 @@ public partial class InstagramService
 					return $"me/media?image_url={Uri.EscapeDataString(mediaUrl)}" +
 						   $"&caption={Uri.EscapeDataString(caption ?? "")}" +
 						   locParam +
-						   aiParam +
 						   $"&access_token={accessToken}";
 				}
 			}
@@ -255,7 +265,7 @@ public partial class InstagramService
 	{
 		try
 		{
-			bool stripMetadata = !isAiGenerated;
+			bool stripMetadata = true; // Карусели всегда чистим, метку ИИ ставим только на Reels
 
 			_logger.LogInformation("CreateCarouselContainerAsync - Start");
 			var childrenIds = new List<string>();
@@ -310,10 +320,10 @@ public partial class InstagramService
 			formData.Add(new StringContent("CAROUSEL"), "media_type");
 			formData.Add(new StringContent(caption ?? ""), "caption");
 
-			if (isAiGenerated)
-			{
-				formData.Add(new StringContent("true"), "is_ai_generated");
-			}
+			//if (isAiGenerated)
+			//{
+			//	formData.Add(new StringContent("true"), "is_ai_generated");
+			//}
 
 			// Прикрепляем геолокацию ко всей карусели
 			if (!string.IsNullOrEmpty(locationId))

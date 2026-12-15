@@ -57,7 +57,12 @@ namespace CrossChat.Worker.Publishers
 			if (videoItem != null)
 			{
 				await _console.Log("Обнаружено видео. Публикация Facebook Reel...", settings.UserId, state.BotId);
-				var result = await _service.PublishReelAsync(caption, videoItem, settings.PageAccessToken, settings.PageId);
+				var result = await _service.PublishReelAsync(
+					caption,
+					videoItem,
+					settings.PageAccessToken,
+					settings.PageId,
+					isAiGenerated: settings.IsAiLabelEnabled);
 				postSuccess = result.Success;
 				publishedPostId = result.PostId;
 			}

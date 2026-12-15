@@ -13,7 +13,12 @@ namespace CrossChat.Integrations.Interfaces
 		// Media part
 		Task<(bool Success, string? PostId)> PublishToPageAsync(string message, string acessToken, string pageIdToPublish, List<string> base64Images = null, string locationId = null);
 		Task<bool> PublishStoryAsync(string base64Image, string acessToken, string pageIdToPublish);
-		Task<(bool Success, string? PostId)> PublishReelAsync(string message, string base64Video, string acessToken, string pageIdToPublish);
+		Task<(bool Success, string? PostId)> PublishReelAsync(
+			string message,
+			string base64Video,
+			string acessToken,
+			string pageIdToPublish,
+			bool isAiGenerated = false);
 		Task<string?> CreateCommentAsync(string postId, string text, string pageAccessToken);
 		Task<DailyStoryResult> PublishDailyStoryAsync(FacebookDailyStoryDto dto);
 		Task<bool> ReplyToCommentAsync(string commentId, string text, string pageAccessToken);

@@ -529,7 +529,8 @@ namespace CrossChat.Controllers
 			bool isCommentsEnabled,
 			int commentReplyMode,
 			string? commentTemplates,
-			string commentPrompt)
+			string commentPrompt,
+			bool isAiLabelEnabled = false)
 		{
 			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -546,6 +547,7 @@ namespace CrossChat.Controllers
 				settings.DirectReplyMode = directReplyMode > 0 ? directReplyMode : 2;
 				settings.DirectTemplates = directTemplates;
 				settings.SystemPrompt = systemPrompt ?? "";
+				settings.IsAiLabelEnabled = isAiLabelEnabled;
 
 				settings.IsCommentsEnabled = isCommentsEnabled;
 				settings.CommentReplyMode = commentReplyMode > 0 ? commentReplyMode : 2;

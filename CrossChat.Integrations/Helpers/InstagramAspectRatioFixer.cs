@@ -124,16 +124,24 @@ public static class InstagramAspectRatioFixer
 		}
 	}
 
-	private static bool IsVideoInput(string input)
+	public static bool IsVideoInput(string input)
 	{
 		if (string.IsNullOrWhiteSpace(input)) return false;
+
 		if (File.Exists(input))
 		{
 			var ext = Path.GetExtension(input).ToLowerInvariant();
 			return ext is ".mp4" or ".mov" or ".m4v" or ".avi" or ".webm";
 		}
-		return input.Contains("video/mp4", StringComparison.OrdinalIgnoreCase) ||
-			   input.Contains("video/", StringComparison.OrdinalIgnoreCase);
+
+		if (input.Contains("video/mp4", StringComparison.OrdinalIgnoreCase) ||
+			input.Contains("video/", StringComparison.OrdinalIgnoreCase))
+		{
+			return true;
+		}
+
+		var urlExt = Path.GetExtension(input.Split('?')[0]).ToLowerInvariant();
+		return urlExt is ".mp4" or ".mov" or ".m4v" or ".avi" or ".webm";
 	}
 
 	public static string FixAspectRatioIfNeeded(string base64Image, bool stripMetadata = true)

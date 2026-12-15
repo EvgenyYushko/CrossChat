@@ -97,7 +97,12 @@ namespace CrossChat.Integrations.Services
 			}
 		}
 
-		public async Task<(bool Success, string? PostId)> PublishReelAsync(string message, string videoItem, string acessToken, string pageIdToPublish)
+		public async Task<(bool Success, string? PostId)> PublishReelAsync(
+			string message,
+			string videoItem,
+			string acessToken,
+			string pageIdToPublish,
+			bool isAiGenerated = false)
 		{
 			string pageAccessToken = acessToken;
 			if (string.IsNullOrEmpty(pageAccessToken)) return (false, null);
@@ -106,12 +111,15 @@ namespace CrossChat.Integrations.Services
 
 			if (File.Exists(videoItem))
 			{
-				// 🚀 СРЕЗАЕМ МЕТКИ ИИ ИЗ ВИДЕО ДЛЯ FACEBOOK REELS ТАК ЖЕ, КАК В INSTAGRAM:
-				try
+				// Если метка ИИ не ставится — чистим видео через FFmpeg; если ставится — не тратим CPU
+				if (!isAiGenerated)
 				{
-					await VideoService.StripAiMetadataAsync(videoItem, null);
+					try
+					{
+						await VideoService.StripAiMetadataAsync(videoItem, null);
+					}
+					catch { }
 				}
-				catch { }
 
 				videoBytes = await File.ReadAllBytesAsync(videoItem);
 			}
@@ -121,7 +129,10 @@ namespace CrossChat.Integrations.Services
 				try
 				{
 					videoBytes = Convert.FromBase64String(cleanBase64);
-					videoBytes = await VideoService.StripAiMetadataAsync(videoBytes, null);
+					if (!isAiGenerated)
+					{
+						videoBytes = await VideoService.StripAiMetadataAsync(videoBytes, null);
+					}
 				}
 				catch (FormatException)
 				{
@@ -138,18 +149,16 @@ namespace CrossChat.Integrations.Services
 				bool uploadSuccess = await TransferReelDataAsync(uploadUrl, videoBytes, pageAccessToken, httpClient);
 				if (!uploadSuccess) return (false, null);
 
-				return await FinishReelUploadSessionAsync(pageAccessToken, pageIdToPublish, videoId, message, httpClient);
+				return await FinishReelUploadSessionAsync(pageAccessToken, pageIdToPublish, videoId, message, httpClient, isAiGenerated);
 			}
 		}
 
 		private async Task<(string videoId, string uploadUrl)> StartReelUploadSessionAsync(string pageAccessToken, string pageId, HttpClient httpClient)
 		{
-			// Используем конечную точку /{page-id}/video_reels
-			string url = $"https://graph.facebook.com/v24.0/{pageId}/video_reels";
+			string url = $"https://graph.facebook.com/v27.0/{pageId}/video_reels";
 
 			var postData = new Dictionary<string, string>
 			{
-				// Обязательный параметр для начала сессии
 				{ "upload_phase", "start" },
 				{ "access_token", pageAccessToken }
 			};
@@ -163,7 +172,6 @@ namespace CrossChat.Integrations.Services
 					string result = await response.Content.ReadAsStringAsync();
 					try
 					{
-						// Ожидаемый ответ: {"video_id": "...", "upload_url": "..."}
 						var data = JsonSerializer.Deserialize<ReelStartResponse>(result);
 						Console.WriteLine($"Сессия Reel инициирована. Video ID: {data.video_id}");
 						return (data.video_id, data.upload_url);
@@ -231,9 +239,15 @@ namespace CrossChat.Integrations.Services
 			}
 		}
 
-		private async Task<(bool Success, string? PostId)> FinishReelUploadSessionAsync(string pageAccessToken, string pageId, string videoId, string description, HttpClient httpClient)
+		private async Task<(bool Success, string? PostId)> FinishReelUploadSessionAsync(
+			string pageAccessToken,
+			string pageId,
+			string videoId,
+			string description,
+			HttpClient httpClient,
+			bool isAiGenerated = false)
 		{
-			string url = $"https://graph.facebook.com/v24.0/{pageId}/video_reels";
+			string url = $"https://graph.facebook.com/v27.0/{pageId}/video_reels";
 
 			var postData = new Dictionary<string, string>
 			{
@@ -243,6 +257,11 @@ namespace CrossChat.Integrations.Services
 				{ "video_state", "PUBLISHED" },
 				{ "access_token", pageAccessToken }
 			};
+
+			if (isAiGenerated)
+			{
+				postData.Add("is_ai_generated", "true");
+			}
 
 			using (var content = new FormUrlEncodedContent(postData))
 			{
