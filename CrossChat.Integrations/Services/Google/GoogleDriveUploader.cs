@@ -1,6 +1,6 @@
-using System.Threading;
 using CrossChat.Integrations.Interfaces.Google;
 using Google.Apis.Auth.OAuth2;
+using Google.Apis.Download;
 using Google.Apis.Drive.v3;
 using Google.Apis.Services;
 using Google.Apis.Upload;
@@ -75,14 +75,26 @@ namespace CrossChat.Integrations.Services.Google
 		{
 			var request = _driveService.Files.Get(fileId);
 			using var fileStream = new FileStream(localFilePath, FileMode.Create, FileAccess.Write, FileShare.None);
-			await request.DownloadAsync(fileStream);
+			var progress = await request.DownloadAsync(fileStream);
+
+			if (progress.Status != DownloadStatus.Completed)
+			{
+				throw new Exception($"Ошибка скачивания файла {fileId} с Google Drive: {progress.Exception?.Message ?? progress.Status.ToString()}");
+			}
 		}
 
 		public async Task<Stream> GetFileStreamAsync(string fileId)
 		{
 			var request = _driveService.Files.Get(fileId);
 			var memoryStream = new MemoryStream();
-			await request.DownloadAsync(memoryStream);
+			var progress = await request.DownloadAsync(memoryStream);
+
+			if (progress.Status != DownloadStatus.Completed || memoryStream.Length == 0)
+			{
+				memoryStream.Dispose();
+				throw new Exception($"Файл {fileId} не скачан с Google Drive (возможно, удалён): {progress.Exception?.Message ?? progress.Status.ToString()}");
+			}
+
 			memoryStream.Position = 0;
 			return memoryStream;
 		}

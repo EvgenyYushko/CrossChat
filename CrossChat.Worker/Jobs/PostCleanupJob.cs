@@ -78,27 +78,26 @@ namespace CrossChat.Worker.Jobs
 			{
 				_logger.LogInformation("[PostCleanup] Найдено {Count} опубликованных постов старше 30 дней для очистки.", oldPublishedPosts.Count);
 
+				var candidateDriveIds = new HashSet<string>();
+
 				foreach (var post in oldPublishedPosts)
 				{
 					try
 					{
-						// А. Удаляем все файлы и обложки из Google Диска
 						foreach (var media in post.Media)
 						{
-							await _driveUploader.DeleteFileByIdAsync(media.GoogleDriveFileId);
+							if (!string.IsNullOrEmpty(media.GoogleDriveFileId))
+								candidateDriveIds.Add(media.GoogleDriveFileId);
 
 							if (!string.IsNullOrEmpty(media.ThumbnailDriveFileId))
-							{
-								await _driveUploader.DeleteFileByIdAsync(media.ThumbnailDriveFileId);
-							}
+								candidateDriveIds.Add(media.ThumbnailDriveFileId);
 						}
 
-						// Б. Удаляем связанные записи из базы данных
 						db.PostMedia.RemoveRange(post.Media);
 						db.NetworkStates.RemoveRange(post.NetworkStates);
 						db.Posts.Remove(post);
 
-						_logger.LogInformation("[PostCleanup] 🗑️ Успешно удален архивный пост {PostId} (дата: {Date:dd.MM.yyyy})", post.Id, post.ShowDate);
+						_logger.LogInformation("[PostCleanup] 🗑️ Пост {PostId} (дата: {Date:dd.MM.yyyy}) помечен к удалению.", post.Id, post.ShowDate);
 					}
 					catch (Exception ex)
 					{
@@ -106,7 +105,25 @@ namespace CrossChat.Worker.Jobs
 					}
 				}
 
+				// Сначала фиксируем удаление постов в БД!
 				await db.SaveChangesAsync();
+
+				// Теперь удаляем с Google Диска ТОЛЬКО те файлы, на которые больше нет ссылок ни в будущих постах, ни в медиатеке!
+				foreach (var driveId in candidateDriveIds)
+				{
+					bool isStillUsed =
+						await db.PostMedia.AnyAsync(m => m.GoogleDriveFileId == driveId || m.ThumbnailDriveFileId == driveId) ||
+						await db.InstagramMediaItems.AnyAsync(m => m.GoogleDriveFileId == driveId);
+
+					if (!isStillUsed)
+					{
+						await _driveUploader.DeleteFileByIdAsync(driveId);
+					}
+					else
+					{
+						_logger.LogInformation("[PostCleanup] Файл {DriveId} всё ещё используется другими постами (серия повторений) — оставляем на Google Drive.", driveId);
+					}
+				}
 			}
 
 			// ====================================================================

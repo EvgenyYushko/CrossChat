@@ -209,7 +209,7 @@ public class TokenRefreshJob : IJob
 
 					var profile = await _threadsService.GetThreadsUserProfileAsync(result.Value.NewToken);
 					string? base64Icon = null;
-					if (!string.IsNullOrEmpty(profile.ProfilePictureUrl))
+					if (profile != null && !string.IsNullOrEmpty(profile.ProfilePictureUrl))
 					{
 						base64Icon = await DownloadImageAsBase64ForHtml(profile.ProfilePictureUrl);
 					}
@@ -353,7 +353,7 @@ public class TokenRefreshJob : IJob
 					try
 					{
 						var profile = await _xService.GetXUserProfileAsync(result.Value.AccessToken);
-						if (!string.IsNullOrEmpty(profile.ProfilePictureUrl))
+						if (profile != null && !string.IsNullOrEmpty(profile.ProfilePictureUrl))
 						{
 							settings.ProfilePictureUrl = await DownloadImageAsBase64ForHtml(profile.ProfilePictureUrl);
 						}
