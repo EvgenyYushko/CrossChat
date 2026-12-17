@@ -416,7 +416,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 			if (decision.IsSuccess)
 			{
 				string logMsg =
-					$"🧠 [Decision 1] @{customer.Username} | Ответ: {decision.NeedsReplyProb:P0} | " +
+					$"🧠 [{decision.ModelName ?? "Decision"}] @{customer.Username} | Ответ: {decision.NeedsReplyProb:P0} | " +
 					$"Спам: {decision.IsSpamProb:P0} | Ссылка: {decision.WantsLinkProb:P0} | " +
 					$"Человек: {decision.NeedsHumanProb:P0} | Голос: {decision.ShouldVoiceReplyProb:P0} | " +
 					$"Факт: {decision.ContainsPersonalFactProb:P0} | Медиа: {decision.WantsMediaProb:P0} | " +
@@ -979,7 +979,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 			if (decision.IsSuccess && decision.InputTokens > 0)
 			{
 				turnInputTokens += decision.InputTokens;
-				usageSteps.Add(new { step = "decision", model = "gemini-decision-1", input = decision.InputTokens, output = 0 });
+				usageSteps.Add(new { step = "decision", model = decision.ModelName ?? "gemini-decision-2", input = decision.InputTokens, output = 0 });
 			}
 
 			foreach (var me in mediaUsages)

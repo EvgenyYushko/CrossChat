@@ -46,6 +46,8 @@ namespace CrossChat.Integrations.Interfaces
 		public double WantsMediaProb { get; set; } = 0.0;
 		public double WantsMediaConfidence { get; set; } = 1.0;
 		public Dictionary<int, double> MediaCategoryProbs { get; set; } = new();
+
+		public string? ModelName { get; set; }
 	}
 
 	public class CommentLanguageDecisionResult
@@ -56,5 +58,6 @@ namespace CrossChat.Integrations.Interfaces
 		public int InputTokens { get; set; }
 		public long ElapsedMs { get; set; }
 		public string? ErrorMessage { get; set; }
+		public string? ModelName { get; set; }
 	}
 }

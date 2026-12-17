@@ -14,8 +14,11 @@ namespace CrossChat.Integrations.Services
 		private readonly ILogger<GeminiDecisionService> _logger;
 		private readonly string _apiKey;
 
-		private const int MaxAttempts = 2;
+		private const string PrimaryModel = "gemini-decision-2";
+		private const string FallbackModel = "gemini-decision-1";
+
 		private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(6);
+		private static long _v2CooldownUntilUtcTicks = 0;
 
 		public GeminiDecisionService(
 			HttpClient httpClient,
@@ -32,7 +35,6 @@ namespace CrossChat.Integrations.Services
 			CancellationToken ct = default,
 			IReadOnlyList<MediaCategoryPromptOption>? mediaCategories = null)
 		{
-			var sw = Stopwatch.StartNew();
 			var result = new DirectReplyDecisionResult();
 
 			if (string.IsNullOrWhiteSpace(_apiKey) || string.IsNullOrWhiteSpace(conversationTranscript))
@@ -113,147 +115,73 @@ namespace CrossChat.Integrations.Services
 				}
 			}
 
-			var payload = new
+			var call = await SendDecisionWithFallbackAsync(conversationTranscript, questions, ct);
+			result.ElapsedMs = call.ElapsedMs;
+			result.ModelName = call.UsedModel;
+
+			if (call.Response?.Answers == null)
 			{
-				model = "gemini-decision-1",
-				input = conversationTranscript,
-				questions
-			};
+				result.ErrorMessage = call.ErrorMessage;
+				return result;
+			}
 
-			Exception? lastException = null;
+			var answers = call.Response.Answers;
 
-			for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+			if (answers.TryGetValue("needs_reply", out var nr))
 			{
-				using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-				attemptCts.CancelAfter(AttemptTimeout);
+				result.NeedsReplyProb = nr.Noul ?? 1.0;
+				result.NeedsReplyConfidence = nr.Confidence ?? 1.0;
+			}
 
-				try
+			if (answers.TryGetValue("is_spam", out var sp))
+			{
+				result.IsSpamProb = sp.Noul ?? 0.0;
+				result.IsSpamConfidence = sp.Confidence ?? 1.0;
+			}
+
+			if (answers.TryGetValue("wants_link", out var wl))
+			{
+				result.WantsLinkProb = wl.Noul ?? 0.0;
+				result.WantsLinkConfidence = wl.Confidence ?? 1.0;
+			}
+
+			if (answers.TryGetValue("needs_human", out var nh))
+			{
+				result.NeedsHumanProb = nh.Noul ?? 0.0;
+				result.NeedsHumanConfidence = nh.Confidence ?? 1.0;
+			}
+
+			if (answers.TryGetValue("should_reply_with_voice", out var sv))
+			{
+				result.ShouldVoiceReplyProb = sv.Noul ?? 0.0;
+				result.ShouldVoiceReplyConfidence = sv.Confidence ?? 1.0;
+			}
+
+			if (answers.TryGetValue("contains_personal_fact", out var pf))
+			{
+				result.ContainsPersonalFactProb = pf.Noul ?? 0.0;
+				result.ContainsPersonalFactConfidence = pf.Confidence ?? 1.0;
+			}
+
+			if (answers.TryGetValue("wants_media", out var wm))
+			{
+				result.WantsMediaProb = wm.Noul ?? 0.0;
+				result.WantsMediaConfidence = wm.Confidence ?? 1.0;
+			}
+
+			if (mediaCategories != null)
+			{
+				foreach (var cat in mediaCategories)
 				{
-					using var req = new HttpRequestMessage(HttpMethod.Post, "v1beta/decisions");
-					req.Headers.Add("x-goog-api-key", _apiKey);
-					req.Content = JsonContent.Create(payload);
-
-					using var resp = await _httpClient.SendAsync(req, attemptCts.Token);
-
-					if (!resp.IsSuccessStatusCode)
+					if (answers.TryGetValue($"media_cat_{cat.Id}", out var catAns) && catAns.Noul.HasValue)
 					{
-						var errBody = await resp.Content.ReadAsStringAsync(attemptCts.Token);
-						bool isTransient = (int)resp.StatusCode >= 500 ||
-										   resp.StatusCode == HttpStatusCode.RequestTimeout ||
-										   resp.StatusCode == HttpStatusCode.TooManyRequests;
-
-						if (isTransient && attempt < MaxAttempts)
-						{
-							_logger.LogWarning("⚠️ [Gemini Decision 1] Временная ошибка HTTP {Code} на попытке {Attempt}/{Max}. Повторяем...",
-								(int)resp.StatusCode, attempt, MaxAttempts);
-							await Task.Delay(200, ct);
-							continue;
-						}
-
-						sw.Stop();
-						result.ElapsedMs = sw.ElapsedMilliseconds;
-						result.ErrorMessage = $"HTTP {(int)resp.StatusCode}: {errBody}";
-						_logger.LogWarning("⚠️ [Gemini Decision 1] Ошибка API: {Err}. Используем Fail-Open (отвечаем обычно).", result.ErrorMessage);
-						return result;
+						result.MediaCategoryProbs[cat.Id] = catAns.Noul.Value;
 					}
-
-					var apiResp = await resp.Content.ReadFromJsonAsync<DecisionsApiResponse>(cancellationToken: attemptCts.Token);
-					sw.Stop();
-					result.ElapsedMs = sw.ElapsedMilliseconds;
-
-					if (apiResp?.Answers != null)
-					{
-						if (apiResp.Answers.TryGetValue("needs_reply", out var nr))
-						{
-							result.NeedsReplyProb = nr.Noul ?? 1.0;
-							result.NeedsReplyConfidence = nr.Confidence ?? 1.0;
-						}
-
-						if (apiResp.Answers.TryGetValue("is_spam", out var sp))
-						{
-							result.IsSpamProb = sp.Noul ?? 0.0;
-							result.IsSpamConfidence = sp.Confidence ?? 1.0;
-						}
-
-						if (apiResp.Answers.TryGetValue("wants_link", out var wl))
-						{
-							result.WantsLinkProb = wl.Noul ?? 0.0;
-							result.WantsLinkConfidence = wl.Confidence ?? 1.0;
-						}
-
-						if (apiResp.Answers.TryGetValue("needs_human", out var nh))
-						{
-							result.NeedsHumanProb = nh.Noul ?? 0.0;
-							result.NeedsHumanConfidence = nh.Confidence ?? 1.0;
-						}
-
-						if (apiResp.Answers.TryGetValue("should_reply_with_voice", out var sv))
-						{
-							result.ShouldVoiceReplyProb = sv.Noul ?? 0.0;
-							result.ShouldVoiceReplyConfidence = sv.Confidence ?? 1.0;
-						}
-
-						if (apiResp.Answers.TryGetValue("contains_personal_fact", out var pf))
-						{
-							result.ContainsPersonalFactProb = pf.Noul ?? 0.0;
-							result.ContainsPersonalFactConfidence = pf.Confidence ?? 1.0;
-						}
-
-						if (apiResp.Answers.TryGetValue("wants_media", out var wm))
-						{
-							result.WantsMediaProb = wm.Noul ?? 0.0;
-							result.WantsMediaConfidence = wm.Confidence ?? 1.0;
-						}
-
-						if (mediaCategories != null)
-						{
-							foreach (var cat in mediaCategories)
-							{
-								if (apiResp.Answers.TryGetValue($"media_cat_{cat.Id}", out var catAns) && catAns.Noul.HasValue)
-								{
-									result.MediaCategoryProbs[cat.Id] = catAns.Noul.Value;
-								}
-							}
-						}
-
-						result.InputTokens = apiResp.Usage?.TotalInputTokens ?? 0;
-						result.IsSuccess = true;
-					}
-
-					return result;
-				}
-				catch (OperationCanceledException) when (ct.IsCancellationRequested)
-				{
-					// Отмена пришла снаружи (остановка приложения / RabbitMQ) — не ретраим
-					sw.Stop();
-					result.ElapsedMs = sw.ElapsedMilliseconds;
-					result.ErrorMessage = "Operation canceled by caller";
-					return result;
-				}
-				catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException)
-				{
-					lastException = ex;
-
-					if (attempt < MaxAttempts)
-					{
-						_logger.LogWarning("⚠️ [Gemini Decision 1] Сетевой сбой/таймаут на попытке {Attempt}/{Max} ({Msg}). Повторяем на новом соединении...",
-							attempt, MaxAttempts, ex.Message);
-						await Task.Delay(100, ct);
-						continue;
-					}
-				}
-				catch (Exception ex)
-				{
-					lastException = ex;
-					break;
 				}
 			}
 
-			sw.Stop();
-			result.ElapsedMs = sw.ElapsedMilliseconds;
-			result.ErrorMessage = lastException?.Message ?? "Unknown error";
-			_logger.LogWarning(lastException, "⚠️ [Gemini Decision 1] Исключение при вызове после {MaxAttempts} попыток. Используем Fail-Open.", MaxAttempts);
-
+			result.InputTokens = call.Response.Usage?.TotalInputTokens ?? 0;
+			result.IsSuccess = true;
 			return result;
 		}
 
@@ -265,7 +193,7 @@ namespace CrossChat.Integrations.Services
 			if (string.IsNullOrWhiteSpace(commentText))
 				return result;
 
-			// Быстрая отсечка: если нет ни одной буквы (только эмодзи/цифры/символы) — сразу английский за 0 мс!
+			// Быстрая отсечка: если нет ни одной буквы — сразу английский за 0 мс!
 			if (!System.Text.RegularExpressions.Regex.IsMatch(commentText, @"\p{L}"))
 			{
 				sw.Stop();
@@ -276,7 +204,6 @@ namespace CrossChat.Integrations.Services
 				return result;
 			}
 
-			// Фоллбэк на случай недоступности API: наличие кириллицы
 			bool fallbackIsRussian = System.Text.RegularExpressions.Regex.IsMatch(commentText, @"[а-яА-ЯёЁ]");
 			result.IsRussian = fallbackIsRussian;
 
@@ -286,89 +213,173 @@ namespace CrossChat.Integrations.Services
 				return result;
 			}
 
-			var payload = new
+			var questions = new
 			{
-				model = "gemini-decision-1",
-				input = commentText,
-				questions = new
+				is_russian = new
 				{
-					is_russian = new
-					{
-						type = "noul",
-						instructions = "Is this social media comment written in the Russian language (including Cyrillic Russian or Russian written in Latin transliteration like 'privet', 'krasotka', 'spasibo')? " +
-									   "Answer TRUE ONLY if the language is Russian. " +
-									   "Answer FALSE for English, Ukrainian, Belarusian, Spanish, or any other language, as well as emoji-only or symbol-only comments."
-					}
+					type = "noul",
+					instructions = "Is this social media comment written in the Russian language (including Cyrillic Russian or Russian written in Latin transliteration like 'privet', 'krasotka', 'spasibo')? " +
+								   "Answer TRUE ONLY if the language is Russian. " +
+								   "Answer FALSE for English, Ukrainian, Belarusian, Spanish, or any other language, as well as emoji-only or symbol-only comments."
 				}
 			};
 
-			for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+			var call = await SendDecisionWithFallbackAsync(commentText, questions, ct);
+			result.ElapsedMs = call.ElapsedMs;
+			result.ModelName = call.UsedModel;
+
+			if (call.Response?.Answers != null && call.Response.Answers.TryGetValue("is_russian", out var ans))
 			{
-				using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-				attemptCts.CancelAfter(AttemptTimeout);
+				result.IsRussianProb = ans.Noul ?? (fallbackIsRussian ? 1.0 : 0.0);
+				result.IsRussian = result.IsRussianProb >= 0.60;
+				result.InputTokens = call.Response.Usage?.TotalInputTokens ?? 0;
+				result.IsSuccess = true;
+			}
+			else
+			{
+				result.ErrorMessage = call.ErrorMessage;
+			}
 
-				try
-				{
-					using var req = new HttpRequestMessage(HttpMethod.Post, "v1beta/decisions");
-					req.Headers.Add("x-goog-api-key", _apiKey);
-					req.Content = JsonContent.Create(payload);
+			return result;
+		}
 
-					using var resp = await _httpClient.SendAsync(req, attemptCts.Token);
+		private async Task<(DecisionsApiResponse? Response, string? UsedModel, long ElapsedMs, string? ErrorMessage)> SendDecisionWithFallbackAsync(
+			string input,
+			object questions,
+			CancellationToken ct)
+		{
+			var sw = Stopwatch.StartNew();
+			string? lastError = null;
 
-					if (!resp.IsSuccessStatusCode)
-					{
-						if (((int)resp.StatusCode >= 500 || resp.StatusCode == HttpStatusCode.TooManyRequests) && attempt < MaxAttempts)
-						{
-							await Task.Delay(200, ct);
-							continue;
-						}
+			bool v2InCooldown = DateTime.UtcNow.Ticks < Volatile.Read(ref _v2CooldownUntilUtcTicks);
 
-						sw.Stop();
-						result.ElapsedMs = sw.ElapsedMilliseconds;
-						result.ErrorMessage = $"HTTP {(int)resp.StatusCode}";
-						return result;
-					}
-
-					var apiResp = await resp.Content.ReadFromJsonAsync<DecisionsApiResponse>(cancellationToken: attemptCts.Token);
-					sw.Stop();
-					result.ElapsedMs = sw.ElapsedMilliseconds;
-
-					if (apiResp?.Answers != null && apiResp.Answers.TryGetValue("is_russian", out var ans))
-					{
-						result.IsRussianProb = ans.Noul ?? (fallbackIsRussian ? 1.0 : 0.0);
-						result.IsRussian = result.IsRussianProb >= 0.60;
-						result.InputTokens = apiResp.Usage?.TotalInputTokens ?? 0;
-						result.IsSuccess = true;
-					}
-
-					return result;
-				}
-				catch (OperationCanceledException) when (ct.IsCancellationRequested)
+			// 1. ПРОБУЕМ GEMINI DECISION 2 (если не в кулдауне)
+			if (!v2InCooldown)
+			{
+				var (respV2, statusV2, errV2, isNetErrV2) = await SendSingleRequestAsync(PrimaryModel, input, questions, ct);
+				if (respV2?.Answers != null)
 				{
 					sw.Stop();
-					result.ElapsedMs = sw.ElapsedMilliseconds;
-					result.ErrorMessage = "Canceled";
-					return result;
+					return (respV2, PrimaryModel, sw.ElapsedMilliseconds, null);
 				}
-				catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException)
+
+				if (ct.IsCancellationRequested)
 				{
-					if (attempt < MaxAttempts)
-					{
-						await Task.Delay(100, ct);
-						continue;
-					}
-					result.ErrorMessage = ex.Message;
+					sw.Stop();
+					return (null, null, sw.ElapsedMilliseconds, "Operation canceled by caller");
 				}
-				catch (Exception ex)
+
+				lastError = errV2;
+
+				// Если поймали 429 (лимит) или 404 — ставим v2 на паузу, чтобы не терять мс на каждом следующем сообщении
+				if (statusV2 == HttpStatusCode.TooManyRequests)
 				{
-					result.ErrorMessage = ex.Message;
-					break;
+					Volatile.Write(ref _v2CooldownUntilUtcTicks, DateTime.UtcNow.AddSeconds(60).Ticks);
 				}
+				else if (statusV2 == HttpStatusCode.NotFound)
+				{
+					Volatile.Write(ref _v2CooldownUntilUtcTicks, DateTime.UtcNow.AddMinutes(5).Ticks);
+				}
+
+				// При неверном ключе (401/403) фоллбэк бессмысленен
+				if (statusV2 is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+				{
+					sw.Stop();
+					return (null, null, sw.ElapsedMilliseconds, lastError);
+				}
+
+				_logger.LogWarning("⚠️ [{Primary}] Не сработал ({Reason}). Переключаемся на {Fallback}...",
+					PrimaryModel, isNetErrV2 ? errV2 : $"HTTP {(int?)statusV2}: {errV2}", FallbackModel);
+			}
+
+			// 2. ФОЛЛБЭК НА GEMINI DECISION 1 (до 2 попыток на случай обрыва соединения)
+			for (int attempt = 1; attempt <= 2; attempt++)
+			{
+				var (respV1, statusV1, errV1, isNetErrV1) = await SendSingleRequestAsync(FallbackModel, input, questions, ct);
+				if (respV1?.Answers != null)
+				{
+					sw.Stop();
+					return (respV1, FallbackModel, sw.ElapsedMilliseconds, null);
+				}
+
+				if (ct.IsCancellationRequested)
+				{
+					sw.Stop();
+					return (null, null, sw.ElapsedMilliseconds, "Operation canceled by caller");
+				}
+
+				lastError = errV1;
+
+				bool canRetryV1 = attempt < 2 && (
+					isNetErrV1 ||
+					statusV1 == HttpStatusCode.TooManyRequests ||
+					statusV1 == HttpStatusCode.RequestTimeout ||
+					(statusV1.HasValue && (int)statusV1.Value >= 500));
+
+				if (canRetryV1)
+				{
+					await Task.Delay(150, ct);
+					continue;
+				}
+
+				break;
 			}
 
 			sw.Stop();
-			result.ElapsedMs = sw.ElapsedMilliseconds;
-			return result;
+			_logger.LogWarning("⚠️ [Gemini Decision] Обе модели (v2 и v1) не ответили: {Err}. Используем Fail-Open.", lastError);
+			return (null, null, sw.ElapsedMilliseconds, lastError);
+		}
+
+		private async Task<(DecisionsApiResponse? Response, HttpStatusCode? StatusCode, string? Error, bool IsNetworkError)> SendSingleRequestAsync(
+			string modelName,
+			string input,
+			object questions,
+			CancellationToken ct)
+		{
+			using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			attemptCts.CancelAfter(AttemptTimeout);
+
+			try
+			{
+				var payload = new
+				{
+					model = modelName,
+					input,
+					questions
+				};
+
+				using var req = new HttpRequestMessage(HttpMethod.Post, "v1beta/decisions");
+				req.Headers.Add("x-goog-api-key", _apiKey);
+				req.Content = JsonContent.Create(payload);
+
+				using var resp = await _httpClient.SendAsync(req, attemptCts.Token);
+
+				if (!resp.IsSuccessStatusCode)
+				{
+					var errBody = await resp.Content.ReadAsStringAsync(attemptCts.Token);
+					return (null, resp.StatusCode, $"HTTP {(int)resp.StatusCode}: {errBody}", false);
+				}
+
+				var apiResp = await resp.Content.ReadFromJsonAsync<DecisionsApiResponse>(cancellationToken: attemptCts.Token);
+				if (apiResp?.Answers == null)
+				{
+					return (null, resp.StatusCode, "Empty answers payload", false);
+				}
+
+				return (apiResp, resp.StatusCode, null, false);
+			}
+			catch (OperationCanceledException) when (ct.IsCancellationRequested)
+			{
+				return (null, null, "Operation canceled by caller", false);
+			}
+			catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException)
+			{
+				return (null, null, ex.Message, true);
+			}
+			catch (Exception ex)
+			{
+				return (null, null, ex.Message, false);
+			}
 		}
 
 		private class DecisionsApiResponse
