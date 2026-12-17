@@ -1,7 +1,7 @@
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.Processing;
-
 public static class InstagramAspectRatioFixer
 {
 	private const double MIN_ASPECT_RATIO = 0.80;  // 4:5
@@ -102,6 +102,11 @@ public static class InstagramAspectRatioFixer
 				image.Mutate(ctx => ctx.Resize(newWidth, newHeight));
 			}
 
+			if (stripMetadata)
+			{
+				AttachNaturalPhoneExif(image);
+			}
+
 			if (isFileOnDisk)
 			{
 				if (!Directory.Exists(tempFolder)) Directory.CreateDirectory(tempFolder);
@@ -122,6 +127,56 @@ public static class InstagramAspectRatioFixer
 			Console.WriteLine($"[Instagram Fixer] Ошибка при обработке фото: {ex.Message}");
 			return (mediaInput, null);
 		}
+	}
+
+	private static void AttachNaturalPhoneExif(Image image)
+	{
+		var exif = new ExifProfile();
+
+		// Стабильная актуальная модель (чтобы фото из одной карусели выглядели снятыми на один телефон)
+		const string make = "Apple";
+		const string model = "iPhone 15 Pro";
+		const string software = "18.3.1";
+		const string lensModel = "iPhone 15 Pro back triple camera 6.765mm f/1.78";
+
+		// Реалистичное время съёмки: от 2 до 36 часов назад
+		DateTime shotAt = DateTime.UtcNow.AddMinutes(-Random.Shared.Next(120, 36 * 60));
+		string shotAtStr = shotAt.ToString("yyyy:MM:dd HH:mm:ss");
+
+		// Реалистичные параметры экспозиции для дневного/комнатного кадра
+		ushort[] isoOptions = { 50, 64, 80, 100, 125, 160, 200, 250, 320 };
+		uint[] shutterDenoms = { 60, 100, 120, 160, 250, 320, 500, 800, 1000 };
+
+		ushort iso = isoOptions[Random.Shared.Next(isoOptions.Length)];
+		uint shutterDenom = shutterDenoms[Random.Shared.Next(shutterDenoms.Length)];
+
+		exif.SetValue(ExifTag.Make, make);
+		exif.SetValue(ExifTag.Model, model);
+		exif.SetValue(ExifTag.Software, software);
+		exif.SetValue(ExifTag.Orientation, (ushort)1);
+		exif.SetValue(ExifTag.XResolution, new Rational(72, 1));
+		exif.SetValue(ExifTag.YResolution, new Rational(72, 1));
+		exif.SetValue(ExifTag.ResolutionUnit, (ushort)2); // дюймы
+
+		exif.SetValue(ExifTag.DateTime, shotAtStr);
+		exif.SetValue(ExifTag.DateTimeOriginal, shotAtStr);
+		exif.SetValue(ExifTag.DateTimeDigitized, shotAtStr);
+
+		exif.SetValue(ExifTag.ColorSpace, (ushort)1); // sRGB
+		exif.SetValue(ExifTag.PixelXDimension, image.Width);
+		exif.SetValue(ExifTag.PixelYDimension, image.Height);
+
+		exif.SetValue(ExifTag.LensMake, make);
+		exif.SetValue(ExifTag.LensModel, lensModel);
+		exif.SetValue(ExifTag.FNumber, new Rational(178, 100));       // f/1.78
+		exif.SetValue(ExifTag.FocalLength, new Rational(6765, 1000)); // 6.765 mm
+		exif.SetValue(ExifTag.FocalLengthIn35mmFilm, (ushort)24);
+		exif.SetValue(ExifTag.ExposureTime, new Rational(1, shutterDenom));
+		exif.SetValue(ExifTag.ISOSpeedRatings, new ushort[] { iso });
+		exif.SetValue(ExifTag.WhiteBalance, (ushort)0); // Auto
+		exif.SetValue(ExifTag.Flash, (ushort)16);       // Вспышка не срабатывала
+
+		image.Metadata.ExifProfile = exif;
 	}
 
 	public static bool IsVideoInput(string input)
