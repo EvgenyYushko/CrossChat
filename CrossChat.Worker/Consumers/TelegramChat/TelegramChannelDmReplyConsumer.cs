@@ -12,6 +12,9 @@ using Telegram.Bot;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 using static CrossChat.Integrations.Helpers.TimeZoneHelper;
+using System.Globalization;
+using Telegram.Bot.Exceptions; 
+using Telegram.Bot.Types;
 
 namespace CrossChat.Worker.Consumers.TelegramChat;
 
@@ -167,6 +170,15 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				Text = m.Text
 			}).ToList();
 
+			int targetMessageId = msg.TriggerMessageId;
+			var lastExtId = recentMessages[^1].ExternalMessageId;
+			if (!string.IsNullOrEmpty(lastExtId))
+			{
+				var lastPart = lastExtId.Split(':').LastOrDefault();
+				if (int.TryParse(lastPart, out int parsedMsgId))
+					targetMessageId = parsedMsgId;
+			}
+
 			// 3. Оценка через Gemini Decision 2 -> 1
 			var transcript = new StringBuilder();
 			foreach (var h in chatHistory)
@@ -211,6 +223,15 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				if (decision.NeedsReplyProb < 0.45 && !isLastMessageForToday)
 				{
 					_logger.LogInformation("💬 [TG Channel DM] Ответ не требуется ({Prob:P0}).", decision.NeedsReplyProb);
+					if (channel.AutoReactToMessages)
+					{
+						await TrySendRandomReactionAsync(
+							msg.DirectChatId,
+							targetMessageId,
+							channel.AllowedReactions,
+							msg.SenderName,
+							context.CancellationToken);
+					}
 					return;
 				}
 			}
@@ -280,6 +301,16 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				replyText = replyText.Substring(0, 4000);
 			}
 
+			if (channel.AutoReactToMessages && Random.Shared.Next(100) < 50)
+			{
+				await TrySendRandomReactionAsync(
+					msg.DirectChatId,
+					targetMessageId,
+					channel.AllowedReactions,
+					msg.SenderName,
+					context.CancellationToken);
+			}
+
 			// 5. Отправляем ответ строго в топик пользователя от имени канала
 			await _botClient.SendMessage(
 				chatId: msg.DirectChatId,
@@ -298,5 +329,56 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 		{
 			await _redis.KeyDeleteAsync(busyKey);
 		}
+	}
+
+	private async Task TrySendRandomReactionAsync(
+		long chatId,
+		int messageId,
+		string? allowedReactions,
+		string senderName,
+		CancellationToken ct)
+	{
+		string emoji = PickRandomTelegramEmoji(allowedReactions);
+		try
+		{
+			await _botClient.SetMessageReaction(
+				chatId: chatId,
+				messageId: messageId,
+				reaction: new ReactionType[] { new ReactionTypeEmoji { Emoji = emoji } },
+				isBig: false,
+				cancellationToken: ct);
+
+			_logger.LogInformation("❤️ [TG Channel DM] Поставлена реакция {Emoji} на #{MsgId} для {User}",
+				emoji, messageId, senderName);
+		}
+		catch (ApiRequestException apiEx)
+		{
+			_logger.LogWarning("⚠️ [TG Channel DM] Не удалось поставить реакцию {Emoji} на #{MsgId} ({Code}): {Err}",
+				emoji, messageId, apiEx.ErrorCode, apiEx.Message);
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "⚠️ [TG Channel DM] Ошибка при отправке реакции на #{MsgId}", messageId);
+		}
+	}
+
+	private static string PickRandomTelegramEmoji(string? allowedReactions)
+	{
+		if (string.IsNullOrWhiteSpace(allowedReactions))
+			return "👍";
+
+		var emojis = new List<string>();
+		var enumerator = StringInfo.GetTextElementEnumerator(allowedReactions);
+		while (enumerator.MoveNext())
+		{
+			string el = enumerator.GetTextElement().Replace("\uFE0F", "").Trim();
+			if (!string.IsNullOrEmpty(el) && el != ",")
+			{
+				emojis.Add(el);
+			}
+		}
+
+		if (emojis.Count == 0) return "👍";
+		return emojis[Random.Shared.Next(emojis.Count)];
 	}
 }

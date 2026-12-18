@@ -388,67 +388,59 @@
 
                 @if (Model.IsGroup)
                 {
-	                <div class="switch-container" style="display: flex; flex-direction: column; align-items: stretch; gap: 14px; background: rgba(168, 85, 247, 0.06); border: 1px solid rgba(168, 85, 247, 0.25);">
-		                <div style="display: flex; justify-content: space-between; align-items: center;">
-			                <div>
-				                <label style="margin: 0; font-size: 1.05rem; font-weight: 700; color: white; cursor: pointer;">
-					                👍 Авто-реакции на сообщения в группе
-				                </label>
-				                <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 3px;">
-					                Бот ставит реакцию на каждый комментарий/сообщение участника (игнорируя авто-посты канала)
-				                </div>
-			                </div>
-			                <label class="switch">
-				                <input type="checkbox" name="autoReactToMessages" value="true" @(Model.AutoReactToMessages ? "checked" : "")>
-				                <span class="slider"></span>
-			                </label>
-			                <input type="hidden" name="autoReactToMessages" value="false">
-		                </div>
-
-		                <div>
-			                <label style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:6px;">
-				                Эмодзи для реакций (если несколько — бот выберет случайный):
-			                </label>
+                    <div class="switch-container" style="display: flex; flex-direction: column; align-items: stretch; gap: 14px; background: rgba(168, 85, 247, 0.06); border: 1px solid rgba(168, 85, 247, 0.25);">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div>
-                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                                    <label style="font-size:0.85rem; color:var(--text-secondary); margin:0;">
-                                        Эмодзи для случайной реакции (кликните, чтобы выбрать):
-                                    </label>
-                                    <div style="display:flex; gap:6px;">
-                                        <button type="button" onclick="setTgPresetReactions('👍❤🔥🥰👏')"
-                                                style="background:rgba(168,85,247,0.16); border:1px solid rgba(168,85,247,0.35); color:#c084fc; border-radius:8px; padding:4px 9px; font-size:0.75rem; font-weight:700; cursor:pointer;">
-                                            ✨ Популярные
-                                        </button>
-                                        <button type="button" onclick="setTgPresetReactions('👍')"
-                                                style="background:rgba(255,255,255,0.06); border:1px solid var(--glass-border); color:var(--text-secondary); border-radius:8px; padding:4px 9px; font-size:0.75rem; font-weight:700; cursor:pointer;">
-                                            Только 👍
-                                        </button>
-                                    </div>
+                                <label style="margin: 0; font-size: 1.05rem; font-weight: 700; color: white; cursor: pointer;">
+                                    👍 Авто-реакции на сообщения в группе
+                                </label>
+                                <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 3px;">
+                                    Бот ставит реакцию на каждый комментарий/сообщение участника (игнорируя авто-посты канала)
                                 </div>
-
-                                <div id="tgEmojiChips" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-                                    @foreach (var em in new[] { "👍", "❤", "🔥", "🥰", "👏", "😁", "🤩", "🎉", "💯", "👌", "😍", "💋", "⚡" })
-                                    {
-                                        <button type="button" class="tg-emoji-chip" data-emoji="@em" onclick="toggleTgEmoji('@em')"
-                                                style="font-size:1.25rem; padding:6px 11px; border-radius:10px; border:1px solid var(--glass-border); background:rgba(255,255,255,0.04); cursor:pointer; transition:0.15s;">
-                                            @em
-                                        </button>
-                                    }
-                                </div>
-
-                                <input type="text" id="tgReactionsInput" name="allowedReactions"
-                                       value="@(string.IsNullOrWhiteSpace(Model.AllowedReactions) ? "👍" : Model.AllowedReactions.Replace(",", ""))"
-                                       oninput="syncTgEmojiChips()"
-                                       style="width:100%; box-sizing:border-box; background:var(--input-bg); border:1px solid var(--glass-border); color:var(--text-main); padding:10px 14px; border-radius:10px; font-size:1.15rem;"
-                                       placeholder="👍❤🔥">
-                                <small style="display:block; font-size:0.75rem; color:var(--text-secondary); margin-top:4px;">
-                                    Бот выберет случайный эмодзи из списка и поставит его в порядке очереди (10 сек на сообщение).
-                                </small>
                             </div>
-			                <small style="display:block; font-size:0.75rem; color:var(--text-secondary); margin-top:4px;">
-				                Убедитесь, что выбранные эмодзи разрешены в настройках реакций вашей группы.
-			                </small>
-		                </div>
+                            <label class="switch">
+                                <input type="checkbox" name="autoReactToMessages" value="true" @(Model.AutoReactToMessages ? "checked" : "")>
+                                <span class="slider"></span>
+                            </label>
+                            <input type="hidden" name="autoReactToMessages" value="false">
+                        </div>
+
+                        <div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                                <label style="font-size:0.85rem; color:var(--text-secondary); margin:0;">
+                                    Эмодзи для случайной реакции (кликните, чтобы выбрать):
+                                </label>
+                                <div style="display:flex; gap:6px;">
+                                    <button type="button" onclick="setTgPresetReactions('👍❤🔥🥰👏')"
+                                            style="background:rgba(168,85,247,0.16); border:1px solid rgba(168,85,247,0.35); color:#c084fc; border-radius:8px; padding:4px 9px; font-size:0.75rem; font-weight:700; cursor:pointer;">
+                                        ✨ Популярные
+                                    </button>
+                                    <button type="button" onclick="setTgPresetReactions('👍')"
+                                            style="background:rgba(255,255,255,0.06); border:1px solid var(--glass-border); color:var(--text-secondary); border-radius:8px; padding:4px 9px; font-size:0.75rem; font-weight:700; cursor:pointer;">
+                                        Только 👍
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="tgEmojiChips" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                                @foreach (var em in new[] { "👍", "❤", "🔥", "🥰", "👏", "😁", "🤩", "🎉", "💯", "👌", "😍", "💋", "⚡" })
+                                {
+                                    <button type="button" class="tg-emoji-chip" data-emoji="@em" onclick="toggleTgEmoji('@em')"
+                                            style="font-size:1.25rem; padding:6px 11px; border-radius:10px; border:1px solid var(--glass-border); background:rgba(255,255,255,0.04); cursor:pointer; transition:0.15s;">
+                                        @em
+                                    </button>
+                                }
+                            </div>
+
+                            <input type="text" id="tgReactionsInput" name="allowedReactions"
+                                   value="@(string.IsNullOrWhiteSpace(Model.AllowedReactions) ? "👍" : Model.AllowedReactions.Replace(",", ""))"
+                                   oninput="syncTgEmojiChips()"
+                                   style="width:100%; box-sizing:border-box; background:var(--input-bg); border:1px solid var(--glass-border); color:var(--text-main); padding:10px 14px; border-radius:10px; font-size:1.15rem;"
+                                   placeholder="👍❤🔥">
+                            <small style="display:block; font-size:0.75rem; color:var(--text-secondary); margin-top:4px;">
+                                Бот выберет случайный эмодзи из списка и поставит его в порядке очереди (10 сек на сообщение).
+                            </small>
+                        </div>
                     </div>
                 }
                 else
@@ -456,7 +448,6 @@
                     <!-- БЛОК АВТООДОБРЕНИЯ ЗАЯВОК НА ВСТУПЛЕНИЕ (JOIN REQUESTS) -->
                     <div class="switch-container" style="display: flex; flex-direction: column; align-items: stretch; gap: 14px; background: rgba(42, 171, 238, 0.05); border: 1px solid rgba(42, 171, 238, 0.2);">
 
-                        <!-- Главный переключатель автоодобрения -->
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div>
                                 <label style="margin: 0; font-size: 1.05rem; font-weight: 700; color: white; cursor: pointer;">
@@ -475,10 +466,7 @@
                             <input type="hidden" name="autoApproveJoinRequests" value="false">
                         </div>
 
-                        <!-- Вложенные настройки уведомлений админа -->
                         <div id="joinSettingsDetails" style="display: @(Model.AutoApproveJoinRequests ? "flex" : "none"); flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--glass-border);">
-
-                            <!-- Уведомление о входе -->
                             <label style="display: flex; align-items: center; justify-content: space-between; margin: 0; cursor: pointer;">
                                 <span style="font-size: 0.85rem; color: var(--text-main);">
                                     🔔 Уведомлять меня в Telegram о новом одобренном подписчике
@@ -487,7 +475,6 @@
                                 <input type="hidden" name="notifyOnJoinRequests" value="false">
                             </label>
 
-                            <!-- Уведомление о выходе -->
                             <label style="display: flex; align-items: center; justify-content: space-between; margin: 0; cursor: pointer;">
                                 <span style="font-size: 0.85rem; color: var(--text-main);">
                                     👋 Уведомлять меня в Telegram, когда подписчик покидает канал
@@ -496,35 +483,32 @@
                                 <input type="hidden" name="notifyOnMemberLeft" value="false">
                             </label>
 
-                            <!-- Подсказка про права бота -->
                             <div style="background: rgba(42, 171, 238, 0.1); border-left: 3px solid #2AABEE; padding: 8px 12px; border-radius: 6px; font-size: 0.75rem; color: #bae6fd; line-height: 1.4;">
                                 ⚠️ <strong>Важно:</strong> Убедитесь, что у бота <strong>@@cros_hub_bot</strong> в настройках администраторов канала включено право: <strong>«Пригласительные ссылки» (Invite Users via Links)</strong>, иначе Telegram не разрешит одобрять заявки.
                             </div>
                         </div>
                     </div>
-                }
 
-                <!-- БЛОК АВТООТВЕТОВ ИИ В «СООБЩЕНИЯ КАНАЛУ» (DIRECT MESSAGES) -->
-                <div class="switch-container" style="display: flex; flex-direction: column; align-items: stretch; gap: 14px; background: rgba(99, 102, 241, 0.06); border: 1px solid rgba(99, 102, 241, 0.25);">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <div>
-                            <label style="margin: 0; font-size: 1.05rem; font-weight: 700; color: white; cursor: pointer;" for="directMessagesToggle">
-                                💬 Автоответы ИИ в «Сообщения каналу»
-                            </label>
-                            <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 3px;">
-                                Бот отвечает от имени канала каждому пользователю, который пишет через кнопку «Написать каналу»
+                    <!-- БЛОК АВТООТВЕТОВ ИИ В «СООБЩЕНИЯ КАНАЛУ» (DIRECT MESSAGES) -->
+                    <div class="switch-container" style="display: flex; flex-direction: column; align-items: stretch; gap: 14px; background: rgba(99, 102, 241, 0.06); border: 1px solid rgba(99, 102, 241, 0.25);">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <div>
+                                <label style="margin: 0; font-size: 1.05rem; font-weight: 700; color: white; cursor: pointer;" for="directMessagesToggle">
+                                    💬 Автоответы ИИ в «Сообщения каналу»
+                                </label>
+                                <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 3px;">
+                                    Бот отвечает от имени канала каждому пользователю, который пишет через кнопку «Написать каналу»
+                                </div>
                             </div>
+                            <label class="switch">
+                                <input type="checkbox" id="directMessagesToggle" name="isDirectMessagesEnabled" value="true"
+                                       @(Model.IsDirectMessagesEnabled ? "checked" : "")
+                                       onchange="document.getElementById('directMessagesSettingsDetails').style.display = this.checked ? 'flex' : 'none';">
+                                <span class="slider"></span>
+                            </label>
+                            <input type="hidden" name="isDirectMessagesEnabled" value="false">
                         </div>
-                        <label class="switch">
-                            <input type="checkbox" id="directMessagesToggle" name="isDirectMessagesEnabled" value="true"
-                                   @(Model.IsDirectMessagesEnabled ? "checked" : "")
-                                   onchange="document.getElementById('directMessagesSettingsDetails').style.display = this.checked ? 'flex' : 'none';">
-                            <span class="slider"></span>
-                        </label>
-                        <input type="hidden" name="isDirectMessagesEnabled" value="false">
-                    </div>
 
-                    <div id="directMessagesSettingsDetails" style="display: @(Model.IsDirectMessagesEnabled ? "flex" : "none"); flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--glass-border);">
                         <div id="directMessagesSettingsDetails" style="display: @(Model.IsDirectMessagesEnabled ? "flex" : "none"); flex-direction: column; gap: 14px; padding-top: 12px; border-top: 1px solid var(--glass-border);">
 
                             <!-- ЭТАП 1: БАЗОВЫЙ ПРОМПТ -->
@@ -533,7 +517,7 @@
                                     1️⃣ Базовый промпт (с начала переписки):
                                 </label>
                                 <textarea name="directMessagesPrompt" rows="4"
-                                      placeholder="Опишите роль, стиль общения и поведение в начале диалога...">@Model.DirectMessagesPrompt</textarea>
+                                  placeholder="Опишите роль, стиль общения и поведение в начале диалога...">@Model.DirectMessagesPrompt</textarea>
                             </div>
 
                             <!-- ЭТАП 2 -->
@@ -550,7 +534,7 @@
                                     </div>
                                 </div>
                                 <textarea name="directMessagesPromptStage2" rows="3"
-                                      placeholder="Оставьте пустым, если второй этап не нужен. Полностью заменяет базовый промпт после достижения порога...">@Model.DirectMessagesPromptStage2</textarea>
+                                  placeholder="Оставьте пустым, если второй этап не нужен. Полностью заменяет базовый промпт после достижения порога...">@Model.DirectMessagesPromptStage2</textarea>
                             </div>
 
                             <!-- ЭТАП 3 -->
@@ -567,7 +551,62 @@
                                     </div>
                                 </div>
                                 <textarea name="directMessagesPromptStage3" rows="3"
-                                      placeholder="Оставьте пустым, если третий этап не нужен. Используется постоянно после достижения порога...">@Model.DirectMessagesPromptStage3</textarea>
+                                  placeholder="Оставьте пустым, если третий этап не нужен. Используется постоянно после достижения порога...">@Model.DirectMessagesPromptStage3</textarea>
+                            </div>
+
+                            <!-- РАНДОМНЫЕ РЕАКЦИИ В ЛС КАНАЛА -->
+                            <div style="background: rgba(168, 85, 247, 0.06); border: 1px solid rgba(168, 85, 247, 0.25); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 12px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <div>
+                                        <label style="margin: 0; font-size: 0.9rem; font-weight: 700; color: white; cursor: pointer;" for="dmReactionsToggle">
+                                            ❤️ Ставить реакции на сообщения
+                                        </label>
+                                        <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">
+                                            Бот случайно ставит реакцию при ответе (и когда ответ текстом не требуется)
+                                        </div>
+                                    </div>
+                                    <label class="switch">
+                                        <input type="checkbox" id="dmReactionsToggle" name="autoReactToMessages" value="true"
+                                               @(Model.AutoReactToMessages ? "checked" : "")
+                                               onchange="document.getElementById('dmReactionsBox').style.display = this.checked ? 'block' : 'none';">
+                                        <span class="slider"></span>
+                                    </label>
+                                    <input type="hidden" name="autoReactToMessages" value="false">
+                                </div>
+
+                                <div id="dmReactionsBox" style="display: @(Model.AutoReactToMessages ? "block" : "none");">
+                                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                                        <label style="font-size:0.8rem; color:var(--text-secondary); margin:0;">
+                                            Эмодзи для реакций:
+                                        </label>
+                                        <div style="display:flex; gap:6px;">
+                                            <button type="button" onclick="setTgPresetReactions('👍❤🔥🥰👏💋')"
+                                                    style="background:rgba(168,85,247,0.16); border:1px solid rgba(168,85,247,0.35); color:#c084fc; border-radius:8px; padding:4px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">
+                                                ✨ Популярные
+                                            </button>
+                                            <button type="button" onclick="setTgPresetReactions('👍')"
+                                                    style="background:rgba(255,255,255,0.06); border:1px solid var(--glass-border); color:var(--text-secondary); border-radius:8px; padding:4px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">
+                                                Только 👍
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div id="tgEmojiChips" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                                        @foreach (var em in new[] { "👍", "❤", "🔥", "🥰", "👏", "😁", "🤩", "🎉", "💯", "👌", "😍", "💋", "⚡" })
+                                        {
+                                            <button type="button" class="tg-emoji-chip" data-emoji="@em" onclick="toggleTgEmoji('@em')"
+                                                    style="font-size:1.25rem; padding:6px 11px; border-radius:10px; border:1px solid var(--glass-border); background:rgba(255,255,255,0.04); cursor:pointer; transition:0.15s;">
+                                                @em
+                                            </button>
+                                        }
+                                    </div>
+
+                                    <input type="text" id="tgReactionsInput" name="allowedReactions"
+                                           value="@(string.IsNullOrWhiteSpace(Model.AllowedReactions) ? "👍" : Model.AllowedReactions.Replace(",", ""))"
+                                           oninput="syncTgEmojiChips()"
+                                           style="width:100%; box-sizing:border-box; background:var(--input-bg); border:1px solid var(--glass-border); color:var(--text-main); padding:10px 14px; border-radius:10px; font-size:1.15rem;"
+                                           placeholder="👍❤🔥💋">
+                                </div>
                             </div>
 
                             <!-- СУТОЧНЫЙ ЛИМИТ И ФИНАЛЬНЫЙ ПРОМПТ -->
@@ -590,20 +629,16 @@
                                         👋 Финальный промпт (при исчерпании дневного лимита):
                                     </label>
                                     <textarea name="dailyLimitPrompt" rows="3"
-                                          placeholder="Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан...">@(Model.DailyLimitPrompt ?? "Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан. Обязательно ответь на вопрос собеседника, но в конце мягко и естественно попрощайся до завтра в своем стиле. Будь краткой и теплой. Отвечай строго на языке собеседника!")</textarea>
+                                      placeholder="Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан...">@(Model.DailyLimitPrompt ?? "Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан. Обязательно ответь на вопрос собеседника, но в конце мягко и естественно попрощайся до завтра в своем стиле. Будь краткой и теплой. Отвечай строго на языке собеседника!")</textarea>
                                 </div>
                             </div>
 
                             <div style="background: rgba(99, 102, 241, 0.1); border-left: 3px solid #6366f1; padding: 8px 12px; border-radius: 6px; font-size: 0.75rem; color: #c7d2fe; line-height: 1.4;">
-                                ⚠️ <strong>Важно:</strong> включите «Сообщения каналу» в настройках самого канала в Telegram и выдайте боту <strong>@@cros_hub_bot</strong> в администраторах право <strong>«Управление прямыми сообщениями»</strong>. На следующий день при сбросе суточного лимита диалог продолжит работать на том этапе промпта, до которого дошла переписка.
+                                ⚠️ <strong>Важно:</strong> включите «Сообщения каналу» в настройках самого канала в Telegram и выдайте боту <strong>@@cros_hub_bot</strong> в администраторах право <strong>«Управление прямыми сообщениями» (Manage Direct Messages)</strong>. Если вы сами ответите пользователю в Telegram — ИИ поставит паузу в этом диалоге на 2 часа.
                             </div>
                         </div>
-
-                        <div style="background: rgba(99, 102, 241, 0.1); border-left: 3px solid #6366f1; padding: 8px 12px; border-radius: 6px; font-size: 0.75rem; color: #c7d2fe; line-height: 1.4;">
-                            ⚠️ <strong>Важно:</strong> включите «Сообщения каналу» в настройках самого канала в Telegram и выдайте боту <strong>@@cros_hub_bot</strong> в администраторах право <strong>«Управление прямыми сообщениями» (Manage Direct Messages)</strong>. Если вы сами ответите пользователю в Telegram — ИИ поставит паузу в этом диалоге на 2 часа.
-                        </div>
                     </div>
-                </div>
+                }
 
                 <div class="form-group" style="text-align:left; margin-bottom: 1.5rem;">
                     <h4 style="margin-top: 30px; margin-bottom: 15px;">Привязан к профилю</h4>

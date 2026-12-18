@@ -124,12 +124,10 @@ namespace CrossChat.Controllers
 				channel.NotifyOnMemberLeft = notifyOnMemberLeft;
 				channel.DeleteServiceMessages = deleteServiceMessages;
 
-				if (channel.IsGroup)
-				{
-					channel.AutoReactToMessages = autoReactToMessages;
-					channel.AllowedReactions = string.IsNullOrWhiteSpace(allowedReactions) ? "👍" : allowedReactions.Trim();
-				}
-				else
+				channel.AutoReactToMessages = autoReactToMessages;
+				channel.AllowedReactions = string.IsNullOrWhiteSpace(allowedReactions) ? "👍" : allowedReactions.Trim();
+
+				if (!channel.IsGroup)
 				{
 					channel.IsDirectMessagesEnabled = isDirectMessagesEnabled;
 					if (directMessagesPrompt != null)
