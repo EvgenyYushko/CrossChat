@@ -484,6 +484,9 @@ namespace CrossChat.Data.Migrations
                     b.Property<int>("TotalMessagesCount")
                         .HasColumnType("integer");
 
+                    b.Property<int>("TotalOutgoingMessagesCount")
+                        .HasColumnType("integer");
+
                     b.Property<int>("UnreadCount")
                         .HasColumnType("integer");
 

@@ -60,5 +60,8 @@ namespace CrossChat.Data.Entities.Inbox
 
 		// Накопительный счётчик всех сообщений в переписке (не сбрасывается при ночной очистке топ-50)
 		public int TotalMessagesCount { get; set; } = 0;
+
+		// Накопительный счётчик именно наших ответов (бот + менеджер) в переписке
+		public int TotalOutgoingMessagesCount { get; set; } = 0;
 	}
 }

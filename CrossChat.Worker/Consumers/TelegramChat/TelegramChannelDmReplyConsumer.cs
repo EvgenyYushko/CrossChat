@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using CrossChat.Data;
@@ -9,12 +10,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
+using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 using static CrossChat.Integrations.Helpers.TimeZoneHelper;
-using System.Globalization;
-using Telegram.Bot.Exceptions; 
-using Telegram.Bot.Types;
 
 namespace CrossChat.Worker.Consumers.TelegramChat;
 
@@ -236,12 +236,12 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				}
 			}
 
-			// 4. Выбор этапного промпта по общему количеству сообщений в переписке
-			int dbMessageCount = await _db.InboxMessages
+			// 4. Выбор этапного промпта СТРОГО по количеству НАШИХ ответов (бот + менеджер)
+			int dbOutgoingCount = await _db.InboxMessages
 				.AsNoTracking()
-				.CountAsync(m => m.ConversationId == conv.Id, context.CancellationToken);
+				.CountAsync(m => m.ConversationId == conv.Id && !m.IsIncoming, context.CancellationToken);
 
-			int totalMessagesInDialog = Math.Max(conv.TotalMessagesCount, dbMessageCount);
+			int totalOutgoingInDialog = Math.Max(conv.TotalOutgoingMessagesCount, dbOutgoingCount);
 
 			string basePrompt = !string.IsNullOrWhiteSpace(channel.DirectMessagesPrompt)
 				? channel.DirectMessagesPrompt
@@ -253,7 +253,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 
 			if (!string.IsNullOrWhiteSpace(channel.DirectMessagesPromptStage2) &&
 				channel.DirectMessagesStage2After > 0 &&
-				totalMessagesInDialog >= channel.DirectMessagesStage2After &&
+				totalOutgoingInDialog >= channel.DirectMessagesStage2After &&
 				channel.DirectMessagesStage2After >= activeThreshold)
 			{
 				systemPrompt = channel.DirectMessagesPromptStage2;
@@ -263,7 +263,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 
 			if (!string.IsNullOrWhiteSpace(channel.DirectMessagesPromptStage3) &&
 				channel.DirectMessagesStage3After > 0 &&
-				totalMessagesInDialog >= channel.DirectMessagesStage3After &&
+				totalOutgoingInDialog >= channel.DirectMessagesStage3After &&
 				channel.DirectMessagesStage3After >= activeThreshold)
 			{
 				systemPrompt = channel.DirectMessagesPromptStage3;
@@ -284,8 +284,8 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				systemPrompt += $"\n\n{farewellInstruction}";
 			}
 
-			_logger.LogInformation("🤖 [TG Channel DM] {User} | Сообщений всего: {Total} | {Stage} | За сутки: {Today}/{Max} | Финал: {IsLast}",
-				msg.SenderName, totalMessagesInDialog, stageLabel, todayBotReplies + 1, channel.MaxAnswerMessagesCount, isLastMessageForToday);
+			_logger.LogInformation("🤖 [TG Channel DM] {User} | Наших ответов всего: {Total} | {Stage} | За сутки: {Today}/{Max} | Финал: {IsLast}",
+				msg.SenderName, totalOutgoingInDialog, stageLabel, todayBotReplies + 1, channel.MaxAnswerMessagesCount, isLastMessageForToday);
 
 			var aiResult = await _aiService.GetAnswerWithUsageAsync(systemPrompt, chatHistory, null);
 			string replyText = (aiResult?.Text ?? string.Empty).Trim();
