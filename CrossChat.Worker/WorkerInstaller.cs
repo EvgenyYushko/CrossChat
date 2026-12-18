@@ -49,6 +49,8 @@ namespace CrossChat.Worker
 			x.AddConsumer<TelegramGroupReactionConsumer>(typeof(TelegramGroupReactionDefinition));
 
 			x.AddConsumersFromNamespaceContaining<WebhookConsumer>();
+
+			x.AddConsumer<TelegramChannelDmReplyConsumer>(typeof(TelegramChannelDmReplyDefinition));
 		}
 
 		public static void AddWorkerServices(this IServiceCollection services, string token, SiteSettings siteSettings

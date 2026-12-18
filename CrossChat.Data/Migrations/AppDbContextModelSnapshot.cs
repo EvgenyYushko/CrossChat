@@ -1146,7 +1146,17 @@ namespace CrossChat.Data.Migrations
                     b.Property<bool>("DeleteServiceMessages")
                         .HasColumnType("boolean");
 
+                    b.Property<long?>("DirectMessagesChatId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("DirectMessagesPrompt")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDirectMessagesEnabled")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsGroup")

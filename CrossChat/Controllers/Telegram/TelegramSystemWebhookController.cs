@@ -19,6 +19,8 @@ using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 using static CrossChat.Helpers.TimeZoneHelper;
 using static CrossChat.Infrastructure.Constants.AppConstants;
+using System.Text.Json; 
+using CrossChat.Integrations.Models;
 
 namespace CrossChat.Controllers
 {
@@ -38,6 +40,7 @@ namespace CrossChat.Controllers
 		private readonly IPublishEndpoint _publishEndpoint;
 		private readonly ISchedulerFactory _schedulerFactory;
 		private readonly IConfiguration _configuration;
+		private readonly IMessageScheduler _messageScheduler;
 
 		public TelegramSystemWebhookController(
 			AppDbContext db,
@@ -51,7 +54,8 @@ namespace CrossChat.Controllers
 			IInboxService inboxService,
 			IPublishEndpoint publishEndpoint,
 			ISchedulerFactory schedulerFactory,
-			IConfiguration configuration)
+			IConfiguration configuration,
+			IMessageScheduler messageScheduler)
 		{
 			_db = db;
 			_cache = cache;
@@ -65,6 +69,7 @@ namespace CrossChat.Controllers
 			_publishEndpoint = publishEndpoint;
 			_schedulerFactory = schedulerFactory;
 			_configuration = configuration;
+			_messageScheduler = messageScheduler;
 		}
 
 		public async Task RunLocalBotListener()
@@ -195,6 +200,118 @@ namespace CrossChat.Controllers
 						}
 						return Ok();
 					}
+				}
+
+				// ===================================================================
+				// 1А. СЦЕНАРИЙ: Личные сообщения каналу ("Написать каналу" / Direct Messages)
+				// ===================================================================
+				if (update.Type == UpdateType.Message &&
+					update.Message != null &&
+					update.Message.Chat.IsDirectMessages)
+				{
+					var msg = update.Message;
+
+					if (msg.DirectMessagesTopic == null || msg.From?.IsBot == true || IsTelegramServiceMessage(msg))
+						return Ok();
+
+					long directChatId = msg.Chat.Id;
+					long topicId = msg.DirectMessagesTopic.TopicId;
+
+					// 1. Находим родительский канал (сначала быстрый поиск по кэшированному DirectMessagesChatId)
+					var channel = await _db.TelegramChannelSettings
+						.FirstOrDefaultAsync(c => c.DirectMessagesChatId == directChatId && !c.IsGroup);
+
+					if (channel == null)
+					{
+						var fullChat = await _telegramBotClient.GetChat(directChatId);
+						if (fullChat.ParentChat != null)
+						{
+							channel = await _db.TelegramChannelSettings
+								.FirstOrDefaultAsync(c => c.ChannelId == fullChat.ParentChat.Id && !c.IsGroup);
+
+							if (channel != null)
+							{
+								channel.DirectMessagesChatId = directChatId;
+								await _db.SaveChangesAsync();
+							}
+						}
+					}
+
+					if (channel == null || !channel.IsActive || !channel.IsDirectMessagesEnabled)
+						return Ok();
+
+					string incomingText = !string.IsNullOrWhiteSpace(msg.Text) ? msg.Text.Trim()
+						: !string.IsNullOrWhiteSpace(msg.Caption) ? msg.Caption.Trim()
+						: msg.Photo != null ? "[User sent a photo]"
+						: msg.Voice != null ? "[User sent a voice message]"
+						: msg.Video != null ? "[User sent a video]"
+						: msg.Sticker != null ? "[User sent a sticker]"
+						: "[User sent an attachment]";
+
+					var redisDb = _redis.GetDatabase();
+					var historyKey = $"tg_dm:history:{channel.Id}:{topicId}";
+
+					// 2. Определяем, кто написал: сам владелец/админ канала вручную или подписчик
+					bool isOwnerOrAdminReply =
+						(msg.SenderChat != null && msg.SenderChat.Id == channel.ChannelId) ||
+						(msg.DirectMessagesTopic.User != null && msg.From != null && msg.From.Id != msg.DirectMessagesTopic.User.Id);
+
+					if (isOwnerOrAdminReply)
+					{
+						// Владелец ответил вручную из Telegram -> запоминаем реплику в историю и ставим ИИ на паузу на 2 часа!
+						await redisDb.ListRightPushAsync(historyKey, JsonSerializer.Serialize(new AiRequest
+						{
+							Role = "model",
+							Text = incomingText
+						}));
+						await redisDb.ListTrimAsync(historyKey, -16, -1);
+						await redisDb.KeyExpireAsync(historyKey, TimeSpan.FromDays(7));
+
+						await redisDb.StringSetAsync($"tg_dm:human_pause:{channel.Id}:{topicId}", "1", TimeSpan.FromHours(2));
+						_logger.LogInformation("[TG Channel DM] 👤 Владелец ответил вручную в топике {TopicId} канала '{Title}'. ИИ на паузе 2 часа.",
+							topicId, channel.ChannelTitle);
+						return Ok();
+					}
+
+					// 3. Сообщение от подписчика -> добавляем в историю и запускаем дебаунс 12 сек
+					var topicUser = msg.DirectMessagesTopic.User ?? msg.From;
+					string senderName = topicUser != null
+						? (!string.IsNullOrEmpty(topicUser.Username) ? $"@{topicUser.Username}" : $"{topicUser.FirstName} {topicUser.LastName}".Trim())
+						: "Подписчик";
+
+					await redisDb.ListRightPushAsync(historyKey, JsonSerializer.Serialize(new AiRequest
+					{
+						Role = "user",
+						Text = incomingText
+					}));
+					await redisDb.ListTrimAsync(historyKey, -16, -1);
+					await redisDb.KeyExpireAsync(historyKey, TimeSpan.FromDays(7));
+
+					var targetTimeKey = $"debounce:target_time:tg_dm:{channel.Id}:{topicId}";
+					var activeTimerKey = $"debounce:timer_active:tg_dm:{channel.Id}:{topicId}";
+
+					await redisDb.StringSetAsync(targetTimeKey, DateTime.UtcNow.AddSeconds(12).Ticks.ToString(), TimeSpan.FromMinutes(10));
+					bool isFirst = await redisDb.StringSetAsync(activeTimerKey, "1", TimeSpan.FromMinutes(10), When.NotExists);
+
+					if (isFirst)
+					{
+						await _messageScheduler.SchedulePublish(
+							DateTime.UtcNow.AddSeconds(12),
+							new TelegramChannelDmReplyCommand
+							{
+								ChannelSettingsId = channel.Id,
+								DirectChatId = directChatId,
+								TopicId = topicId,
+								SenderUserId = topicUser?.Id ?? 0,
+								SenderName = senderName,
+								TriggerMessageId = msg.MessageId
+							});
+
+						_logger.LogInformation("[TG Channel DM] ⏳ Сообщение от {User} в канале '{Title}' поставлено в дебаунс (12с).",
+							senderName, channel.ChannelTitle);
+					}
+
+					return Ok();
 				}
 
 				// ===================================================================

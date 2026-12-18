@@ -45,5 +45,14 @@ namespace CrossChat.Data.Entities
 
 		// Удалять системные уведомления (смена фото/названия, вход/выход участников, закреп и т.д.)
 		public bool DeleteServiceMessages { get; set; } = false;
+
+		// Автоответы ИИ в «Сообщения каналу» (Channel Direct Messages)
+		public bool IsDirectMessagesEnabled { get; set; } = false;
+
+		// Промпт для ответов ИИ от имени канала в ЛС
+		public string DirectMessagesPrompt { get; set; } = "Ты ассистент Telegram-канала. Отвечай живо, дружелюбно и кратко на языке собеседника.";
+
+		// Автоматически определяемый ID супергруппы прямых сообщений канала
+		public long? DirectMessagesChatId { get; set; }
 	}
 }

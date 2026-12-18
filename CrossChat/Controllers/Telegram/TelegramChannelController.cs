@@ -99,7 +99,9 @@ namespace CrossChat.Controllers
 			bool notifyOnMemberLeft,
 			bool autoReactToMessages = false,
 			string? allowedReactions = null,
-			bool deleteServiceMessages = false)
+			bool deleteServiceMessages = false,
+			bool isDirectMessagesEnabled = false,
+			string? directMessagesPrompt = null)
 		{
 			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -122,6 +124,14 @@ namespace CrossChat.Controllers
 				{
 					channel.AutoReactToMessages = autoReactToMessages;
 					channel.AllowedReactions = string.IsNullOrWhiteSpace(allowedReactions) ? "👍" : allowedReactions.Trim();
+				}
+				else
+				{
+					channel.IsDirectMessagesEnabled = isDirectMessagesEnabled;
+					if (directMessagesPrompt != null)
+					{
+						channel.DirectMessagesPrompt = directMessagesPrompt;
+					}
 				}
 
 				await _db.SaveChangesAsync();
