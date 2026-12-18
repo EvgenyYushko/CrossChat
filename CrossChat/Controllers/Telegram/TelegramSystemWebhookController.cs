@@ -203,7 +203,7 @@ namespace CrossChat.Controllers
 				}
 
 				// ===================================================================
-				// 1А. СЦЕНАРИЙ: Личные сообщения каналу ("Написать каналу" / Direct Messages)
+				// 1А. СЦЕНАРИЙ: Личные сообщения каналу ("Написать каналу" -> Инбокс + ИИ)
 				// ===================================================================
 				if (update.Type == UpdateType.Message &&
 					update.Message != null &&
@@ -217,7 +217,7 @@ namespace CrossChat.Controllers
 					long directChatId = msg.Chat.Id;
 					long topicId = msg.DirectMessagesTopic.TopicId;
 
-					// 1. Находим родительский канал (сначала быстрый поиск по кэшированному DirectMessagesChatId)
+					// 1. Находим родительский канал
 					var channel = await _db.TelegramChannelSettings
 						.FirstOrDefaultAsync(c => c.DirectMessagesChatId == directChatId && !c.IsGroup);
 
@@ -237,56 +237,70 @@ namespace CrossChat.Controllers
 						}
 					}
 
-					if (channel == null || !channel.IsActive || !channel.IsDirectMessagesEnabled)
-						return Ok();
+					if (channel == null) return Ok();
 
 					string incomingText = !string.IsNullOrWhiteSpace(msg.Text) ? msg.Text.Trim()
 						: !string.IsNullOrWhiteSpace(msg.Caption) ? msg.Caption.Trim()
-						: msg.Photo != null ? "[User sent a photo]"
-						: msg.Voice != null ? "[User sent a voice message]"
-						: msg.Video != null ? "[User sent a video]"
-						: msg.Sticker != null ? "[User sent a sticker]"
-						: "[User sent an attachment]";
+						: msg.Photo != null ? "📷 Фотография"
+						: msg.Voice != null ? "🎙️ Голосовое сообщение"
+						: msg.Video != null ? "🎬 Видеозапись"
+						: msg.Sticker != null ? "[Стикер]"
+						: "[Вложение]";
 
-					var redisDb = _redis.GetDatabase();
-					var historyKey = $"tg_dm:history:{channel.Id}:{topicId}";
+					string externalUserId = $"{directChatId}:{topicId}";
+					string externalMsgId = $"tg_dm:{channel.Id}:{msg.MessageId}";
 
-					// 2. Определяем, кто написал: сам владелец/админ канала вручную или подписчик
+					var topicUser = msg.DirectMessagesTopic.User ?? msg.From;
+					string? tgUsername = topicUser?.Username;
+					string displayName = topicUser != null
+						? (!string.IsNullOrWhiteSpace($"{topicUser.FirstName} {topicUser.LastName}".Trim())
+							? $"{topicUser.FirstName} {topicUser.LastName}".Trim()
+							: (!string.IsNullOrEmpty(tgUsername) ? $"@{tgUsername}" : "Подписчик Telegram"))
+						: "Подписчик Telegram";
+
+					// 2. Всегда создаём/находим диалог в Инбоксе
+					var conv = await _inboxService.GetOrCreateConversationAsync(
+						channel.ProfileId,
+						(int)NetworkType.TelegramChannel,
+						channel.Id,
+						externalUserId,
+						tgUsername,
+						displayName,
+						null);
+
+					if (conv.ExternalChatId != topicId.ToString())
+					{
+						await _db.InboxConversations
+							.Where(c => c.Id == conv.Id)
+							.ExecuteUpdateAsync(s => s.SetProperty(c => c.ExternalChatId, topicId.ToString()));
+					}
+
+					// 3. Определяем, кто написал: сам владелец вручную в Telegram или подписчик
 					bool isOwnerOrAdminReply =
 						(msg.SenderChat != null && msg.SenderChat.Id == channel.ChannelId) ||
 						(msg.DirectMessagesTopic.User != null && msg.From != null && msg.From.Id != msg.DirectMessagesTopic.User.Id);
 
 					if (isOwnerOrAdminReply)
 					{
-						// Владелец ответил вручную из Telegram -> запоминаем реплику в историю и ставим ИИ на паузу на 2 часа!
-						await redisDb.ListRightPushAsync(historyKey, JsonSerializer.Serialize(new AiRequest
-						{
-							Role = "model",
-							Text = incomingText
-						}));
-						await redisDb.ListTrimAsync(historyKey, -16, -1);
-						await redisDb.KeyExpireAsync(historyKey, TimeSpan.FromDays(7));
+						await _inboxService.SaveEchoMessageAsync(
+							(int)NetworkType.TelegramChannel,
+							channel.Id.ToString(),
+							externalUserId,
+							externalMsgId,
+							incomingText);
 
-						await redisDb.StringSetAsync($"tg_dm:human_pause:{channel.Id}:{topicId}", "1", TimeSpan.FromHours(2));
-						_logger.LogInformation("[TG Channel DM] 👤 Владелец ответил вручную в топике {TopicId} канала '{Title}'. ИИ на паузе 2 часа.",
-							topicId, channel.ChannelTitle);
+						_logger.LogInformation("[TG Channel DM] 👤 Ответ владельца из Telegram сохранён в Инбокс #{ConvId}. ИИ на паузе 2ч.", conv.Id);
 						return Ok();
 					}
 
-					// 3. Сообщение от подписчика -> добавляем в историю и запускаем дебаунс 12 сек
-					var topicUser = msg.DirectMessagesTopic.User ?? msg.From;
-					string senderName = topicUser != null
-						? (!string.IsNullOrEmpty(topicUser.Username) ? $"@{topicUser.Username}" : $"{topicUser.FirstName} {topicUser.LastName}".Trim())
-						: "Подписчик";
+					// 4. Входящее от подписчика -> пушим в Инбокс мгновенно (даже если автоответ ИИ выключен!)
+					await _inboxService.SaveIncomingMessageAsync(conv.Id, externalMsgId, incomingText);
 
-					await redisDb.ListRightPushAsync(historyKey, JsonSerializer.Serialize(new AiRequest
-					{
-						Role = "user",
-						Text = incomingText
-					}));
-					await redisDb.ListTrimAsync(historyKey, -16, -1);
-					await redisDb.KeyExpireAsync(historyKey, TimeSpan.FromDays(7));
+					if (!channel.IsActive || !channel.IsDirectMessagesEnabled)
+						return Ok();
 
+					// 5. Дебаунс 12 сек для ИИ-ответа
+					var redisDb = _redis.GetDatabase();
 					var targetTimeKey = $"debounce:target_time:tg_dm:{channel.Id}:{topicId}";
 					var activeTimerKey = $"debounce:timer_active:tg_dm:{channel.Id}:{topicId}";
 
@@ -299,16 +313,16 @@ namespace CrossChat.Controllers
 							DateTime.UtcNow.AddSeconds(12),
 							new TelegramChannelDmReplyCommand
 							{
+								ConversationId = conv.Id,
 								ChannelSettingsId = channel.Id,
 								DirectChatId = directChatId,
 								TopicId = topicId,
-								SenderUserId = topicUser?.Id ?? 0,
-								SenderName = senderName,
+								SenderName = displayName,
 								TriggerMessageId = msg.MessageId
 							});
 
-						_logger.LogInformation("[TG Channel DM] ⏳ Сообщение от {User} в канале '{Title}' поставлено в дебаунс (12с).",
-							senderName, channel.ChannelTitle);
+						_logger.LogInformation("[TG Channel DM] ⏳ Сообщение от {User} (канал '{Title}') поставлено в дебаунс (12с).",
+							displayName, channel.ChannelTitle);
 					}
 
 					return Ok();

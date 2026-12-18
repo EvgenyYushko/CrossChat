@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text;
-using System.Text.Json;
 using CrossChat.Data;
 using CrossChat.Integrations.Interfaces;
 using CrossChat.Integrations.Models;
@@ -11,6 +10,8 @@ using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 using Telegram.Bot;
 using Telegram.Bot.Types.Enums;
+using Telegram.Bot.Types.ReplyMarkups;
+using static CrossChat.Integrations.Helpers.TimeZoneHelper;
 
 namespace CrossChat.Worker.Consumers.TelegramChat;
 
@@ -37,6 +38,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 	private readonly AppDbContext _db;
 	private readonly ITelegramBotClient _botClient;
 	private readonly ITelegramService _telegramService;
+	private readonly IInboxService _inboxService;
 	private readonly IGeminiDecisionService _decisionService;
 	private readonly IAiService _aiService;
 	private readonly IDatabase _redis;
@@ -46,6 +48,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 		AppDbContext db,
 		ITelegramBotClient botClient,
 		ITelegramService telegramService,
+		IInboxService inboxService,
 		IGeminiDecisionService decisionService,
 		IAiService aiService,
 		IConnectionMultiplexer redisMux)
@@ -54,6 +57,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 		_db = db;
 		_botClient = botClient;
 		_telegramService = telegramService;
+		_inboxService = inboxService;
 		_decisionService = decisionService;
 		_aiService = aiService;
 		_redis = redisMux.GetDatabase();
@@ -74,7 +78,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 
 			if (remaining > TimeSpan.FromSeconds(1.5))
 			{
-				_logger.LogInformation("[TG Channel DM] ⏳ Пользователь {User} еще пишет в топик {TopicId}. Ждём {Sec:F0}с...",
+				_logger.LogInformation("[TG Channel DM] ⏳ Пользователь {User} еще пишет (топик {TopicId}). Ждём {Sec:F0}с...",
 					msg.SenderName, msg.TopicId, remaining.TotalSeconds);
 				await context.SchedulePublish(remaining, msg);
 				return;
@@ -83,13 +87,6 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 
 		await _redis.KeyDeleteAsync(targetTimeKey);
 		await _redis.KeyDeleteAsync(activeTimerKey);
-
-		var humanPauseKey = $"tg_dm:human_pause:{msg.ChannelSettingsId}:{msg.TopicId}";
-		if (await _redis.KeyExistsAsync(humanPauseKey))
-		{
-			_logger.LogInformation("[TG Channel DM] 👤 Топик {TopicId} на ручной паузе (ответил владелец). ИИ молчит.", msg.TopicId);
-			return;
-		}
 
 		var busyKey = $"lock:dialog_busy:tg_dm:{msg.ChannelSettingsId}:{msg.TopicId}";
 		if (!await _redis.StringSetAsync(busyKey, "1", TimeSpan.FromSeconds(60), When.NotExists))
@@ -105,33 +102,54 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				.FirstOrDefaultAsync(c => c.Id == msg.ChannelSettingsId, context.CancellationToken);
 
 			if (channel == null || !channel.IsActive || !channel.IsDirectMessagesEnabled)
-			{
 				return;
-			}
 
-			var historyKey = $"tg_dm:history:{channel.Id}:{msg.TopicId}";
-			var rawHistory = await _redis.ListRangeAsync(historyKey);
-			var chatHistory = new List<AiRequest>();
+			var conv = await _db.InboxConversations
+				.AsNoTracking()
+				.FirstOrDefaultAsync(c => c.Id == msg.ConversationId, context.CancellationToken);
 
-			foreach (var item in rawHistory)
+			if (conv == null) return;
+
+			// 1. Проверка Human Takeover из Инбокса
+			if (conv.IsHumanTakeover)
 			{
-				try
+				if (conv.HumanTakeoverUntil.HasValue && conv.HumanTakeoverUntil.Value > DateTime.UtcNow)
 				{
-					var parsed = JsonSerializer.Deserialize<AiRequest>(item.ToString());
-					if (parsed != null && !string.IsNullOrWhiteSpace(parsed.Text))
-					{
-						chatHistory.Add(parsed);
-					}
+					_logger.LogInformation("[TG Channel DM] 👤 Диалог #{ConvId} перехвачен менеджером до {Until:HH:mm} UTC. Бот молчит.",
+						conv.Id, conv.HumanTakeoverUntil.Value);
+					return;
 				}
-				catch { }
+				else if (!conv.HumanTakeoverUntil.HasValue)
+				{
+					_logger.LogInformation("[TG Channel DM] 👤 Диалог #{ConvId} в ручном режиме. Бот молчит.", conv.Id);
+					return;
+				}
+				else
+				{
+					await _inboxService.ToggleHumanTakeoverAsync(conv.Id, false);
+				}
 			}
 
-			if (chatHistory.Count == 0 || chatHistory[^1].Role != "user")
-			{
+			// 2. Загружаем историю переписки из БД Инбокса (последние 15 сообщений)
+			var recentMessages = await _db.InboxMessages
+				.AsNoTracking()
+				.Where(m => m.ConversationId == conv.Id)
+				.OrderByDescending(m => m.CreatedAtUtc)
+				.Take(15)
+				.ToListAsync(context.CancellationToken);
+
+			recentMessages.Reverse();
+
+			if (recentMessages.Count == 0 || !recentMessages[^1].IsIncoming)
 				return;
-			}
 
-			// 1. Оценка через Gemini Decision 2 -> 1
+			var chatHistory = recentMessages.Select(m => new AiRequest
+			{
+				Role = m.IsIncoming ? "user" : "model",
+				Text = m.Text
+			}).ToList();
+
+			// 3. Оценка через Gemini Decision 2 -> 1
 			var transcript = new StringBuilder();
 			foreach (var h in chatHistory)
 			{
@@ -153,17 +171,22 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 
 				if (decision.NeedsHumanProb >= 0.75)
 				{
-					await _redis.StringSetAsync(humanPauseKey, "1", TimeSpan.FromHours(2));
+					await _inboxService.ToggleHumanTakeoverAsync(conv.Id, true);
 
 					string lastText = chatHistory.LastOrDefault(m => m.Role == "user")?.Text ?? "[Сообщение]";
 					string notifyText =
-						$"🙋 <b>НУЖЕН ОТВЕТ ВЛАДЕЛЬЦА В КАНАЛЕ!</b>\n\n" +
+						$"🙋 <b>ДИАЛОГ В TELEGRAM-КАНАЛЕ ТРЕБУЕТ ВЛАДЕЛЬЦА!</b>\n\n" +
 						$"<b>Канал:</b> «{WebUtility.HtmlEncode(channel.ChannelTitle)}»\n" +
 						$"<b>От кого:</b> {WebUtility.HtmlEncode(msg.SenderName)}\n" +
 						$"<b>Сообщение:</b> «{WebUtility.HtmlEncode(lastText)}»\n\n" +
-						$"⏸ <i>ИИ поставлен на паузу в этом диалоге на 2 часа. Ответьте пользователю напрямую в Telegram.</i>";
+						$"⏸ <i>ИИ поставлен на паузу на 2 часа. Можете ответить в Инбоксе или прямо в Telegram.</i>";
 
-					try { await _telegramService.SendMessageToAdmin(notifyText); } catch { }
+					var inlineKeyboard = new InlineKeyboardMarkup(new[]
+					{
+						InlineKeyboardButton.WithCallbackData("🤖 Вернуть диалог боту", $"resume_ai:{conv.Id}")
+					});
+
+					try { await _telegramService.SendMessageToAdmin(notifyText, inlineKeyboard); } catch { }
 					return;
 				}
 
@@ -174,12 +197,14 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				}
 			}
 
-			// 2. Генерация ответа ИИ
+			// 4. Генерация ответа ИИ
 			string systemPrompt = !string.IsNullOrWhiteSpace(channel.DirectMessagesPrompt)
 				? channel.DirectMessagesPrompt
 				: "Ты ассистент Telegram-канала. Отвечай живо, дружелюбно и кратко на языке собеседника.";
 
+			var localNow = DateTimeNow;
 			systemPrompt += $"\n\nINTERLOCUTOR NAME: {msg.SenderName}.";
+			systemPrompt += $"\nCURRENT LOCAL TIME: {localNow.ToString("dddd, MMM d, yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.";
 
 			var aiResult = await _aiService.GetAnswerWithUsageAsync(systemPrompt, chatHistory, null);
 			string replyText = (aiResult?.Text ?? string.Empty).Trim();
@@ -195,7 +220,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				replyText = replyText.Substring(0, 4000);
 			}
 
-			// 3. Отправка ответа строго в топик пользователя от имени канала
+			// 5. Отправляем ответ строго в топик пользователя от имени канала
 			await _botClient.SendMessage(
 				chatId: msg.DirectChatId,
 				text: replyText,
@@ -203,16 +228,10 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				directMessagesTopicId: msg.TopicId,
 				cancellationToken: context.CancellationToken);
 
-			// 4. Записываем ответ бота в историю Redis
-			await _redis.ListRightPushAsync(historyKey, JsonSerializer.Serialize(new AiRequest
-			{
-				Role = "model",
-				Text = replyText
-			}));
-			await _redis.ListTrimAsync(historyKey, -16, -1);
-			await _redis.KeyExpireAsync(historyKey, TimeSpan.FromDays(7));
+			// 6. Сохраняем ответ бота в Инбокс БД и пушим в SignalR
+			await _inboxService.SaveBotReplyAsync(conv.Id, replyText);
 
-			_logger.LogInformation("✅ [TG Channel DM] Ответ отправлен пользователю {User} в канале '{Channel}' (topic {TopicId}).",
+			_logger.LogInformation("✅ [TG Channel DM] Ответ отправлен в Инбокс и пользователю {User} (канал '{Channel}', topic {TopicId}).",
 				msg.SenderName, channel.ChannelTitle, msg.TopicId);
 		}
 		finally

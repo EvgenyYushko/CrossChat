@@ -172,6 +172,12 @@ namespace CrossChat.Controllers
 				_db.TelegramChannelSettings.Remove(settings);
 				await _db.SaveChangesAsync();
 
+				if (!settings.IsGroup)
+				{
+					await CleanupLinkedPostsAsync(NetworkType.TelegramChannel, botId);
+					await CleanupLinkedInboxAsync(NetworkType.TelegramChannel, botId);
+				}
+
 				_logger.LogInformation("✅ [Telegram Channel] Канал '{Title}' успешно отключен с сайта.", settings.ChannelTitle);
 			}
 

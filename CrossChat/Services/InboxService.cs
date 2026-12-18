@@ -11,6 +11,8 @@ using CrossChat.Integrations.Services;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
+using Telegram.Bot; 
+using Telegram.Bot.Types;
 
 namespace CrossChat.Services
 {
@@ -25,6 +27,7 @@ namespace CrossChat.Services
 		private readonly IBlueSkyService _bskyService;
 		private readonly IBlueSkyTokenManager _bskyTokenManager;
 		private readonly IDatabase _redis;
+		private readonly ITelegramBotClient _telegramBotClient;
 
 		public InboxService(
 			AppDbContext db,
@@ -35,7 +38,8 @@ namespace CrossChat.Services
 			IBlueSkyTokenManager bskyTokenManager,
 			SiteSettings siteSettings,
 			ILogger<InboxService> logger,
-			IConnectionMultiplexer redisMux) // <-- ВНЕДРЯЕМ
+			IConnectionMultiplexer redisMux,
+			ITelegramBotClient telegramBotClient) // <-- ВНЕДРЯЕМ
 		{
 			_db = db;
 			_hubContext = hubContext;
@@ -45,6 +49,7 @@ namespace CrossChat.Services
 			_bskyTokenManager = bskyTokenManager;
 			_siteSettings = siteSettings;
 			_logger = logger;
+			_telegramBotClient = telegramBotClient;
 			_redis = redisMux.GetDatabase(); // <-- ИНИЦИАЛИЗИРУЕМ
 		}
 
@@ -333,6 +338,20 @@ namespace CrossChat.Services
 
 					bool ok = await _bskyService.SendChatMessageAsync(botModel, conv.ExternalChatId, text);
 					if (!ok) throw new Exception("Не удалось отправить сообщение в чат BlueSky");
+				}
+				else if ((NetworkType)conv.NetworkType == NetworkType.TelegramChannel)
+				{
+					var channel = await _db.TelegramChannelSettings.FindAsync(conv.BotId);
+					if (channel == null || !channel.DirectMessagesChatId.HasValue)
+						throw new Exception("Настройки или DirectMessagesChatId канала Telegram не найдены");
+
+					if (!long.TryParse(conv.ExternalChatId, out long topicId))
+						throw new Exception("TopicId для ответа в Telegram канал отсутствует");
+
+					await _telegramBotClient.SendMessage(
+						chatId: channel.DirectMessagesChatId.Value,
+						text: text,
+						directMessagesTopicId: topicId);
 				}
 
 				// ===================================================================
@@ -842,6 +861,16 @@ namespace CrossChat.Services
 					if (fbSettings == null) return false;
 					botId = fbSettings.Id;
 				}
+				else if (networkType == (int)NetworkType.TelegramChannel)
+				{
+					if (int.TryParse(businessAccountId, out int chId))
+					{
+						var tgChannel = await _db.TelegramChannelSettings
+							.AsNoTracking()
+							.FirstOrDefaultAsync(s => s.Id == chId);
+						if (tgChannel != null) botId = tgChannel.Id;
+					}
+				}
 
 				if (botId == 0) return false;
 
@@ -1335,8 +1364,23 @@ namespace CrossChat.Services
 				}
 				else if (mediaType == "audio")
 				{
-					string convertedAudioPath = await VideoService.ConvertToInstagramAudioAsync(localPath, _logger);
-					tempFileName = Path.GetFileName(convertedAudioPath);
+					if ((NetworkType)conv.NetworkType == NetworkType.TelegramChannel)
+					{
+						byte[] rawAudioBytes = await File.ReadAllBytesAsync(localPath);
+						byte[] oggBytes = await VideoService.ConvertToTelegramVoiceOggAsync(rawAudioBytes);
+						string oggFileName = $"{Guid.NewGuid():N}.ogg";
+						string oggPath = Path.Combine(tempFolder, oggFileName);
+						await File.WriteAllBytesAsync(oggPath, oggBytes);
+						try { File.Delete(localPath); } catch { }
+						localPath = oggPath;
+						tempFileName = oggFileName;
+					}
+					else
+					{
+						string convertedAudioPath = await VideoService.ConvertToInstagramAudioAsync(localPath, _logger);
+						localPath = convertedAudioPath;
+						tempFileName = Path.GetFileName(convertedAudioPath);
+					}
 				}
 
 				string publicUrl = $"{_siteSettings.AppUrl.TrimEnd('/')}/temp_media/{tempFileName}";
@@ -1368,6 +1412,39 @@ namespace CrossChat.Services
 				{
 					// В официальном API BlueSky чат пока поддерживает только текстовые сообщения!
 					return (false, "Личные сообщения BlueSky пока поддерживают только текст. Отправка фото и видео не поддерживается самой соцсетью.");
+				}
+				else if ((NetworkType)conv.NetworkType == NetworkType.TelegramChannel)
+				{
+					var channel = await _db.TelegramChannelSettings.FindAsync(conv.BotId);
+					if (channel == null || !channel.DirectMessagesChatId.HasValue)
+						return (false, "Настройки или DirectMessagesChatId канала Telegram не найдены");
+
+					if (!long.TryParse(conv.ExternalChatId, out long topicId))
+						return (false, "TopicId для ответа в Telegram канал отсутствует");
+
+					using var fileStream = File.OpenRead(localPath);
+					if (mediaType == "audio")
+					{
+						await _telegramBotClient.SendVoice(
+							chatId: channel.DirectMessagesChatId.Value,
+							voice: InputFile.FromStream(fileStream, "voice.ogg"),
+							directMessagesTopicId: topicId);
+					}
+					else if (mediaType == "video")
+					{
+						await _telegramBotClient.SendVideo(
+							chatId: channel.DirectMessagesChatId.Value,
+							video: InputFile.FromStream(fileStream, Path.GetFileName(localPath)),
+							supportsStreaming: true,
+							directMessagesTopicId: topicId);
+					}
+					else
+					{
+						await _telegramBotClient.SendPhoto(
+							chatId: channel.DirectMessagesChatId.Value,
+							photo: InputFile.FromStream(fileStream, Path.GetFileName(localPath)),
+							directMessagesTopicId: topicId);
+					}
 				}
 
 				// 7. Сохранение сообщения в БД
