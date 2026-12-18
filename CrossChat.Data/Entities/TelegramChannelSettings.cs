@@ -19,7 +19,6 @@ namespace CrossChat.Data.Entities
 		public string? ProfilePictureUrl { get; set; }
 
 		public bool IsActive { get; set; } = true;
-		public string SystemPrompt { get; set; } = "Ты ассистент публикаций в Telegram канале.";
 
 		public int ProfileId { get; set; }
 		public Profile Profile { get; set; } = null!;

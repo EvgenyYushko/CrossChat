@@ -92,7 +92,6 @@ namespace CrossChat.Controllers
 		[Authorize]
 		public async Task<IActionResult> Update(
 			int botId,
-			string? systemPrompt,
 			int profileId,
 			bool autoApproveJoinRequests,
 			bool notifyOnJoinRequests,
@@ -118,7 +117,6 @@ namespace CrossChat.Controllers
 			{
 				var isActiveRaw = Request.Form["isActive"].ToString();
 				channel.IsActive = isActiveRaw.Contains("true");
-				channel.SystemPrompt = systemPrompt ?? channel.SystemPrompt ?? "";
 				channel.ProfileId = profileId;
 
 				channel.AutoApproveJoinRequests = autoApproveJoinRequests;
