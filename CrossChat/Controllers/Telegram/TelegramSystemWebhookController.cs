@@ -555,26 +555,31 @@ namespace CrossChat.Controllers
 									$"<b>Дата:</b> {DateTimeNow:dd.MM.yyyy HH:mm}";
 
 								// 🚀 ФОРМИРУЕМ ИНТЕРАКТИВНЫЕ КНОПКИ:
-								var buttonRow = new List<InlineKeyboardButton>();
-
-								// 1. Кнопка бана (только если он ушел сам, а не уже забанен)
+								var baseButtons = new List<InlineKeyboardButton>();
 								if (newStatus == ChatMemberStatus.Left)
 								{
-									buttonRow.Add(InlineKeyboardButton.WithCallbackData(
+									baseButtons.Add(InlineKeyboardButton.WithCallbackData(
 										"🚫 Забанить",
 										$"ban_ch:{channelId}:{leftUser.Id}"));
 								}
 
-								// 2. Кнопка прямого перехода в диалог с пользователем
+								var buttonsWithDm = new List<InlineKeyboardButton>(baseButtons);
 								string userDirectUrl = !string.IsNullOrEmpty(leftUser.Username)
 									? $"https://t.me/{leftUser.Username}"
 									: $"tg://user?id={leftUser.Id}";
 
-								buttonRow.Add(InlineKeyboardButton.WithUrl("💬 Написать в ЛС", userDirectUrl));
+								buttonsWithDm.Add(InlineKeyboardButton.WithUrl("💬 Написать в ЛС", userDirectUrl));
 
-								var inlineKeyboard = new InlineKeyboardMarkup(buttonRow);
-
-								await _telegramService.SendMessageToAdmin(adminMessage, replyMarkup: inlineKeyboard);
+								try
+								{
+									await _telegramService.SendMessageToAdmin(adminMessage, replyMarkup: new InlineKeyboardMarkup(buttonsWithDm));
+								}
+								catch (Exception ex) when (ex.Message.Contains("BUTTON_USER_PRIVACY_RESTRICTED", StringComparison.OrdinalIgnoreCase))
+								{
+									// У пользователя закрыта приватность для tg://user?id — шлём уведомление без кнопки ЛС, оставляя «Забанить»
+									var fallbackMarkup = baseButtons.Any() ? new InlineKeyboardMarkup(baseButtons) : null;
+									await _telegramService.SendMessageToAdmin(adminMessage, replyMarkup: fallbackMarkup);
+								}
 							}
 						}
 					}
@@ -634,10 +639,23 @@ namespace CrossChat.Controllers
 										InlineKeyboardButton.WithUrl("💬 Написать в ЛС", userDirectUrl)
 									});
 
-									await _telegramBotClient.EditMessageReplyMarkup(
-										chatId: callback.Message.Chat.Id,
-										messageId: callback.Message.MessageId,
-										replyMarkup: updatedMarkup);
+									try
+									{
+										await _telegramBotClient.EditMessageReplyMarkup(
+											chatId: callback.Message.Chat.Id,
+											messageId: callback.Message.MessageId,
+											replyMarkup: updatedMarkup);
+									}
+									catch (Exception ex) when (ex.Message.Contains("BUTTON_USER_PRIVACY_RESTRICTED", StringComparison.OrdinalIgnoreCase))
+									{
+										await _telegramBotClient.EditMessageReplyMarkup(
+											chatId: callback.Message.Chat.Id,
+											messageId: callback.Message.MessageId,
+											replyMarkup: new InlineKeyboardMarkup(new[]
+											{
+												InlineKeyboardButton.WithCallbackData("✅ Пользователь забанен", "noop")
+											}));
+									}
 								}
 							}
 							catch (Exception ex)
