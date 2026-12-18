@@ -101,7 +101,13 @@ namespace CrossChat.Controllers
 			string? allowedReactions = null,
 			bool deleteServiceMessages = false,
 			bool isDirectMessagesEnabled = false,
-			string? directMessagesPrompt = null)
+			string? directMessagesPrompt = null,
+			string? directMessagesPromptStage2 = null,
+			int directMessagesStage2After = 10,
+			string? directMessagesPromptStage3 = null,
+			int directMessagesStage3After = 20,
+			int maxAnswerMessagesCount = 100,
+			string? dailyLimitPrompt = null)
 		{
 			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -129,9 +135,16 @@ namespace CrossChat.Controllers
 				{
 					channel.IsDirectMessagesEnabled = isDirectMessagesEnabled;
 					if (directMessagesPrompt != null)
-					{
 						channel.DirectMessagesPrompt = directMessagesPrompt;
-					}
+
+					channel.DirectMessagesPromptStage2 = string.IsNullOrWhiteSpace(directMessagesPromptStage2) ? null : directMessagesPromptStage2.Trim();
+					channel.DirectMessagesStage2After = directMessagesStage2After > 0 ? directMessagesStage2After : 10;
+
+					channel.DirectMessagesPromptStage3 = string.IsNullOrWhiteSpace(directMessagesPromptStage3) ? null : directMessagesPromptStage3.Trim();
+					channel.DirectMessagesStage3After = directMessagesStage3After > 0 ? directMessagesStage3After : 20;
+
+					channel.MaxAnswerMessagesCount = maxAnswerMessagesCount >= 0 ? maxAnswerMessagesCount : 100;
+					channel.DailyLimitPrompt = string.IsNullOrWhiteSpace(dailyLimitPrompt) ? null : dailyLimitPrompt.Trim();
 				}
 
 				await _db.SaveChangesAsync();

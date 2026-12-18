@@ -130,6 +130,24 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				}
 			}
 
+			// 1Б. Проверка суточного лимита ответов бота (за последние 24 часа)
+			var dayAgoUtc = DateTime.UtcNow.AddDays(-1);
+			int todayBotReplies = await _db.InboxMessages
+				.AsNoTracking()
+				.CountAsync(m => m.ConversationId == conv.Id &&
+								 !m.IsIncoming &&
+								 m.IsSentByBot &&
+								 m.CreatedAtUtc >= dayAgoUtc, context.CancellationToken);
+
+			if (channel.MaxAnswerMessagesCount <= 0 || todayBotReplies >= channel.MaxAnswerMessagesCount)
+			{
+				_logger.LogInformation("⏳ [TG Channel DM] Диалог #{ConvId} ({User}) исчерпал суточный лимит ответов: {Today}/{Max}. Бот на паузе до завтра.",
+					conv.Id, msg.SenderName, todayBotReplies, channel.MaxAnswerMessagesCount);
+				return;
+			}
+
+			bool isLastMessageForToday = (todayBotReplies == channel.MaxAnswerMessagesCount - 1);
+
 			// 2. Загружаем историю переписки из БД Инбокса (последние 15 сообщений)
 			var recentMessages = await _db.InboxMessages
 				.AsNoTracking()
@@ -190,21 +208,63 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 					return;
 				}
 
-				if (decision.NeedsReplyProb < 0.45)
+				if (decision.NeedsReplyProb < 0.45 && !isLastMessageForToday)
 				{
 					_logger.LogInformation("💬 [TG Channel DM] Ответ не требуется ({Prob:P0}).", decision.NeedsReplyProb);
 					return;
 				}
 			}
 
-			// 4. Генерация ответа ИИ
-			string systemPrompt = !string.IsNullOrWhiteSpace(channel.DirectMessagesPrompt)
+			// 4. Выбор этапного промпта по общему количеству сообщений в переписке
+			int dbMessageCount = await _db.InboxMessages
+				.AsNoTracking()
+				.CountAsync(m => m.ConversationId == conv.Id, context.CancellationToken);
+
+			int totalMessagesInDialog = Math.Max(conv.TotalMessagesCount, dbMessageCount);
+
+			string basePrompt = !string.IsNullOrWhiteSpace(channel.DirectMessagesPrompt)
 				? channel.DirectMessagesPrompt
 				: "Ты ассистент Telegram-канала. Отвечай живо, дружелюбно и кратко на языке собеседника.";
+
+			string systemPrompt = basePrompt;
+			string stageLabel = "Этап 1 (Базовый)";
+			int activeThreshold = -1;
+
+			if (!string.IsNullOrWhiteSpace(channel.DirectMessagesPromptStage2) &&
+				channel.DirectMessagesStage2After > 0 &&
+				totalMessagesInDialog >= channel.DirectMessagesStage2After &&
+				channel.DirectMessagesStage2After >= activeThreshold)
+			{
+				systemPrompt = channel.DirectMessagesPromptStage2;
+				activeThreshold = channel.DirectMessagesStage2After;
+				stageLabel = $"Этап 2 (≥{channel.DirectMessagesStage2After})";
+			}
+
+			if (!string.IsNullOrWhiteSpace(channel.DirectMessagesPromptStage3) &&
+				channel.DirectMessagesStage3After > 0 &&
+				totalMessagesInDialog >= channel.DirectMessagesStage3After &&
+				channel.DirectMessagesStage3After >= activeThreshold)
+			{
+				systemPrompt = channel.DirectMessagesPromptStage3;
+				activeThreshold = channel.DirectMessagesStage3After;
+				stageLabel = $"Этап 3 (≥{channel.DirectMessagesStage3After})";
+			}
 
 			var localNow = DateTimeNow;
 			systemPrompt += $"\n\nINTERLOCUTOR NAME: {msg.SenderName}.";
 			systemPrompt += $"\nCURRENT LOCAL TIME: {localNow.ToString("dddd, MMM d, yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.";
+
+			if (isLastMessageForToday)
+			{
+				string farewellInstruction = !string.IsNullOrWhiteSpace(channel.DailyLimitPrompt)
+					? channel.DailyLimitPrompt
+					: "Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан. Обязательно ответь на вопрос собеседника, но в конце мягко и естественно попрощайся до завтра в своем стиле. Будь краткой и теплой. Отвечай строго на языке собеседника!";
+
+				systemPrompt += $"\n\n{farewellInstruction}";
+			}
+
+			_logger.LogInformation("🤖 [TG Channel DM] {User} | Сообщений всего: {Total} | {Stage} | За сутки: {Today}/{Max} | Финал: {IsLast}",
+				msg.SenderName, totalMessagesInDialog, stageLabel, todayBotReplies + 1, channel.MaxAnswerMessagesCount, isLastMessageForToday);
 
 			var aiResult = await _aiService.GetAnswerWithUsageAsync(systemPrompt, chatHistory, null);
 			string replyText = (aiResult?.Text ?? string.Empty).Trim();

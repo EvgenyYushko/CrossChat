@@ -57,5 +57,8 @@ namespace CrossChat.Data.Entities.Inbox
 
 		// Навигационное свойство сообщений
 		public virtual ICollection<InboxMessage> Messages { get; set; } = new List<InboxMessage>();
+
+		// Накопительный счётчик всех сообщений в переписке (не сбрасывается при ночной очистке топ-50)
+		public int TotalMessagesCount { get; set; } = 0;
 	}
 }

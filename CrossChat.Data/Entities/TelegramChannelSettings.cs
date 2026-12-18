@@ -54,5 +54,19 @@ namespace CrossChat.Data.Entities
 
 		// Автоматически определяемый ID супергруппы прямых сообщений канала
 		public long? DirectMessagesChatId { get; set; }
+
+		// Этапный промпт №2 (включается после достижения порога сообщений)
+		public string? DirectMessagesPromptStage2 { get; set; }
+		public int DirectMessagesStage2After { get; set; } = 10;
+
+		// Этапный промпт №3 (включается после достижения порога сообщений)
+		public string? DirectMessagesPromptStage3 { get; set; }
+		public int DirectMessagesStage3After { get; set; } = 20;
+
+		// Лимит ответов бота одному собеседнику за 24 часа
+		public int MaxAnswerMessagesCount { get; set; } = 10;
+
+		// Финальный промпт при достижении суточного лимита
+		public string? DailyLimitPrompt { get; set; } = "Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан. Обязательно ответь на вопрос собеседника, но в конце мягко и естественно попрощайся до завтра в своем стиле. Будь краткой и теплой. Отвечай строго на языке собеседника!";
 	}
 }

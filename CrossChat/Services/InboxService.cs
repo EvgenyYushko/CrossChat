@@ -239,6 +239,7 @@ namespace CrossChat.Services
 			conversation.LastMessageSnippet = TruncateSnippet(text);
 			conversation.LastMessageAt = DateTime.UtcNow;
 			conversation.UnreadCount++;
+			conversation.TotalMessagesCount++;
 
 			await _db.SaveChangesAsync();
 
@@ -288,6 +289,7 @@ namespace CrossChat.Services
 
 			conversation.LastMessageSnippet = mediaType == "audio" ? "🎙️ Голосовое сообщение" : TruncateSnippet(text);
 			conversation.LastMessageAt = DateTime.UtcNow;
+			conversation.TotalMessagesCount++;
 
 			await _db.SaveChangesAsync();
 
@@ -371,6 +373,7 @@ namespace CrossChat.Services
 				_db.InboxMessages.Add(message);
 				conv.LastMessageSnippet = text;
 				conv.LastMessageAt = DateTime.UtcNow;
+				conv.TotalMessagesCount++;
 
 				await _db.SaveChangesAsync();
 
@@ -957,6 +960,7 @@ namespace CrossChat.Services
 				conversation.LastMessageSnippet = TruncateSnippet(text);
 				conversation.LastMessageAt = DateTime.UtcNow;
 				conversation.UnreadCount = 0;
+				conversation.TotalMessagesCount++;
 
 				await _db.SaveChangesAsync();
 
@@ -1463,6 +1467,7 @@ namespace CrossChat.Services
 				_db.InboxMessages.Add(message);
 				conv.LastMessageSnippet = snippetLabel;
 				conv.LastMessageAt = DateTime.UtcNow;
+				conv.TotalMessagesCount++;
 
 				await _db.SaveChangesAsync();
 

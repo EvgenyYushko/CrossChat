@@ -530,12 +530,78 @@
                     </div>
 
                     <div id="directMessagesSettingsDetails" style="display: @(Model.IsDirectMessagesEnabled ? "flex" : "none"); flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--glass-border);">
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 6px;">
-                                Инструкция (промпт) для ответов от имени канала:
-                            </label>
-                            <textarea name="directMessagesPrompt" rows="4"
-                                  placeholder="Опишите роль, стиль общения и ссылки, которые бот может давать...">@Model.DirectMessagesPrompt</textarea>
+                        <div id="directMessagesSettingsDetails" style="display: @(Model.IsDirectMessagesEnabled ? "flex" : "none"); flex-direction: column; gap: 14px; padding-top: 12px; border-top: 1px solid var(--glass-border);">
+
+                            <!-- ЭТАП 1: БАЗОВЫЙ ПРОМПТ -->
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label style="font-size: 0.85rem; color: var(--text-main); font-weight: 700; margin-bottom: 6px;">
+                                    1️⃣ Базовый промпт (с начала переписки):
+                                </label>
+                                <textarea name="directMessagesPrompt" rows="4"
+                                      placeholder="Опишите роль, стиль общения и поведение в начале диалога...">@Model.DirectMessagesPrompt</textarea>
+                            </div>
+
+                            <!-- ЭТАП 2 -->
+                            <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid var(--glass-border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <label style="margin: 0; font-size: 0.85rem; font-weight: 700; color: #38bdf8;">
+                                        2️⃣ Промпт второго этапа (необязательно)
+                                    </label>
+                                    <div style="display: flex; align-items: center; gap: 6px;">
+                                        <span style="font-size: 0.78rem; color: var(--text-secondary);">После:</span>
+                                        <input type="number" name="directMessagesStage2After" min="1" value="@(Model.DirectMessagesStage2After > 0 ? Model.DirectMessagesStage2After : 10)"
+                                               style="width: 75px; background: var(--input-bg); border: 1px solid var(--glass-border); color: var(--text-main); border-radius: 8px; padding: 5px 8px; text-align: center; font-weight: 700;">
+                                        <span style="font-size: 0.78rem; color: var(--text-secondary);">сообщений</span>
+                                    </div>
+                                </div>
+                                <textarea name="directMessagesPromptStage2" rows="3"
+                                      placeholder="Оставьте пустым, если второй этап не нужен. Полностью заменяет базовый промпт после достижения порога...">@Model.DirectMessagesPromptStage2</textarea>
+                            </div>
+
+                            <!-- ЭТАП 3 -->
+                            <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid var(--glass-border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <label style="margin: 0; font-size: 0.85rem; font-weight: 700; color: #c084fc;">
+                                        3️⃣ Промпт третьего этапа (необязательно)
+                                    </label>
+                                    <div style="display: flex; align-items: center; gap: 6px;">
+                                        <span style="font-size: 0.78rem; color: var(--text-secondary);">После:</span>
+                                        <input type="number" name="directMessagesStage3After" min="1" value="@(Model.DirectMessagesStage3After > 0 ? Model.DirectMessagesStage3After : 20)"
+                                               style="width: 75px; background: var(--input-bg); border: 1px solid var(--glass-border); color: var(--text-main); border-radius: 8px; padding: 5px 8px; text-align: center; font-weight: 700;">
+                                        <span style="font-size: 0.78rem; color: var(--text-secondary);">сообщений</span>
+                                    </div>
+                                </div>
+                                <textarea name="directMessagesPromptStage3" rows="3"
+                                      placeholder="Оставьте пустым, если третий этап не нужен. Используется постоянно после достижения порога...">@Model.DirectMessagesPromptStage3</textarea>
+                            </div>
+
+                            <!-- СУТОЧНЫЙ ЛИМИТ И ФИНАЛЬНЫЙ ПРОМПТ -->
+                            <div style="background: rgba(245, 158, 11, 0.05); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <div>
+                                        <label style="margin: 0; font-size: 0.85rem; font-weight: 700; color: #fbbf24;">
+                                            ⏳ Лимит ответов бота одному собеседнику в сутки:
+                                        </label>
+                                        <small style="display: block; font-size: 0.72rem; color: var(--text-secondary); margin-top: 2px;">
+                                            На последнем ответе сработает финальный промпт, затем бот замолчит на 24 часа.
+                                        </small>
+                                    </div>
+                                    <input type="number" name="maxAnswerMessagesCount" min="0" value="@Model.MaxAnswerMessagesCount"
+                                           style="width: 90px; background: var(--input-bg); border: 1px solid var(--glass-border); color: var(--text-main); border-radius: 8px; padding: 6px 10px; text-align: center; font-weight: 700;">
+                                </div>
+
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">
+                                        👋 Финальный промпт (при исчерпании дневного лимита):
+                                    </label>
+                                    <textarea name="dailyLimitPrompt" rows="3"
+                                          placeholder="Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан...">@(Model.DailyLimitPrompt ?? "Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан. Обязательно ответь на вопрос собеседника, но в конце мягко и естественно попрощайся до завтра в своем стиле. Будь краткой и теплой. Отвечай строго на языке собеседника!")</textarea>
+                                </div>
+                            </div>
+
+                            <div style="background: rgba(99, 102, 241, 0.1); border-left: 3px solid #6366f1; padding: 8px 12px; border-radius: 6px; font-size: 0.75rem; color: #c7d2fe; line-height: 1.4;">
+                                ⚠️ <strong>Важно:</strong> включите «Сообщения каналу» в настройках самого канала в Telegram и выдайте боту <strong>@@cros_hub_bot</strong> в администраторах право <strong>«Управление прямыми сообщениями»</strong>. На следующий день при сбросе суточного лимита диалог продолжит работать на том этапе промпта, до которого дошла переписка.
+                            </div>
                         </div>
 
                         <div style="background: rgba(99, 102, 241, 0.1); border-left: 3px solid #6366f1; padding: 8px 12px; border-radius: 6px; font-size: 0.75rem; color: #c7d2fe; line-height: 1.4;">

@@ -481,6 +481,9 @@ namespace CrossChat.Data.Migrations
                     b.Property<int>("ProfileId")
                         .HasColumnType("integer");
 
+                    b.Property<int>("TotalMessagesCount")
+                        .HasColumnType("integer");
+
                     b.Property<int>("UnreadCount")
                         .HasColumnType("integer");
 
@@ -1143,6 +1146,9 @@ namespace CrossChat.Data.Migrations
                     b.Property<string>("ChannelUsername")
                         .HasColumnType("text");
 
+                    b.Property<string>("DailyLimitPrompt")
+                        .HasColumnType("text");
+
                     b.Property<bool>("DeleteServiceMessages")
                         .HasColumnType("boolean");
 
@@ -1153,6 +1159,18 @@ namespace CrossChat.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("DirectMessagesPromptStage2")
+                        .HasColumnType("text");
+
+                    b.Property<string>("DirectMessagesPromptStage3")
+                        .HasColumnType("text");
+
+                    b.Property<int>("DirectMessagesStage2After")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DirectMessagesStage3After")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -1161,6 +1179,9 @@ namespace CrossChat.Data.Migrations
 
                     b.Property<bool>("IsGroup")
                         .HasColumnType("boolean");
+
+                    b.Property<int>("MaxAnswerMessagesCount")
+                        .HasColumnType("integer");
 
                     b.Property<bool>("NotifyOnJoinRequests")
                         .HasColumnType("boolean");
