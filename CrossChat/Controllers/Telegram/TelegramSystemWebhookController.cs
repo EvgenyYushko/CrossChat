@@ -304,7 +304,9 @@ namespace CrossChat.Controllers
 					var targetTimeKey = $"debounce:target_time:tg_dm:{channel.Id}:{topicId}";
 					var activeTimerKey = $"debounce:timer_active:tg_dm:{channel.Id}:{topicId}";
 
-					await redisDb.StringSetAsync(targetTimeKey, DateTime.UtcNow.AddSeconds(12).Ticks.ToString(), TimeSpan.FromMinutes(10));
+					int delaySeconds = Random.Shared.Next(25, 41); // Случайно от 25 до 40 сек
+
+					await redisDb.StringSetAsync(targetTimeKey, DateTime.UtcNow.AddSeconds(delaySeconds).Ticks.ToString(), TimeSpan.FromMinutes(10));
 					bool isFirst = await redisDb.StringSetAsync(activeTimerKey, "1", TimeSpan.FromMinutes(10), When.NotExists);
 
 					if (isFirst)
