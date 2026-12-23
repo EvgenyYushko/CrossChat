@@ -85,10 +85,11 @@ namespace CrossChat.Integrations.Services
 				["contains_personal_fact"] = new
 				{
 					type = "noul",
-					instructions = "Did the latest [User] message(s) mention ANY personal detail, bio info, or life context about the user themselves " +
-								   "(such as their name, age, city/country/travel, job/study, daily routine, hobbies, gym/sports, pets, car, tastes, relationship status, or plans)? " +
-								   "Answer TRUE even if mentioned casually inside small talk or alongside a compliment. " +
-								   "Answer FALSE ONLY if the message is purely about the assistant, a bare greeting ('hi', 'привет'), emojis, or a pure compliment with zero info about the user."
+					instructions = "Did the latest [User] message(s) reveal ANY personal detail, preference, habit, or life context about the user themselves " +
+								   "(such as their name, age, city/country/travel, job/study, daily schedule, hobbies, gym/sports, pets, car, " +
+								   "what they like or dislike, favorite food/drinks/music/movies, personality quirks, what turns them on / what they find attractive, relationship status, or plans)? " +
+								   "Answer TRUE even for small casual details mentioned inside small talk or alongside flirting. " +
+								   "Answer FALSE ONLY if the message is purely about the assistant, a bare greeting ('hi', 'привет'), emojis, or a generic compliment with zero info about the user."
 				}
 			};
 

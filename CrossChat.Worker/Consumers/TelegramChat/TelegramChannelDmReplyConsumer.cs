@@ -51,6 +51,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 	private readonly IGoogleDriveUploader _googleDriveUploader;
 	private readonly SiteSettings _siteSettings;
 	private readonly IDatabase _redis;
+	private const string MemorySectionMarker = "MEMORY FACTS (LEARNED FROM CONVERSATION):";
 
 	public TelegramChannelDmReplyConsumer(
 		ILogger<TelegramChannelDmReplyConsumer> logger,
@@ -195,6 +196,13 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				});
 			}
 
+			int unreadUserMsgsCount = 0;
+			for (int i = recentMessages.Count - 1; i >= 0; i--)
+			{
+				if (recentMessages[i].IsIncoming) unreadUserMsgsCount++;
+				else break;
+			}
+
 			int targetMessageId = msg.TriggerMessageId;
 			var lastExtId = recentMessages[^1].ExternalMessageId;
 			if (!string.IsNullOrEmpty(lastExtId))
@@ -268,18 +276,21 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 			TelegramChannelMediaItem? selectedMediaToSend = null;
 			string? selectedMediaCategoryName = null;
 			var mediaCooldownKey = $"media:cooldown:tg_dm:{channel.Id}:{conv.Id}";
+			bool shouldExtractPersonalFact = false;
 
 			if (decision.IsSuccess)
 			{
-				_logger.LogInformation("🧠 [{Model}] TG Channel '{Channel}' | {User}: Ответ={R:P0} | Спам={S:P0} | Человек={H:P0} | Медиа={M:P0} | {Ms}мс",
+				_logger.LogInformation("🧠 [{Model}] TG Channel '{Channel}' | {User}: Ответ={R:P0} | Спам={S:P0} | Человек={H:P0} | Факт={F:P0} | Медиа={M:P0} | {Ms}мс",
 					decision.ModelName ?? "Decision", channel.ChannelTitle, msg.SenderName,
-					decision.NeedsReplyProb, decision.IsSpamProb, decision.NeedsHumanProb, decision.WantsMediaProb, decision.ElapsedMs);
+					decision.NeedsReplyProb, decision.IsSpamProb, decision.NeedsHumanProb, decision.ContainsPersonalFactProb, decision.WantsMediaProb, decision.ElapsedMs);
 
 				if (decision.IsSpamProb >= 0.85)
 				{
 					_logger.LogInformation("🚫 [TG Channel DM] Спам от {User} в канале '{Channel}' — игнорируем.", msg.SenderName, channel.ChannelTitle);
 					return;
 				}
+
+				shouldExtractPersonalFact = decision.ContainsPersonalFactProb >= 0.25;
 
 				if (decision.NeedsHumanProb >= 0.75)
 				{
@@ -365,6 +376,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 							msg.SenderName,
 							context.CancellationToken);
 					}
+					
 					return;
 				}
 			}
@@ -407,6 +419,21 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 			var localNow = DateTimeNow;
 			systemPrompt += $"\n\nINTERLOCUTOR NAME: {msg.SenderName}.";
 			systemPrompt += $"\nCURRENT LOCAL TIME: {localNow.ToString("dddd, MMM d, yyyy, HH:mm", CultureInfo.InvariantCulture)}.";
+
+			var contextRedisKey = $"tg_dm:user_context:{channel.Id}:{conv.Id}";
+			string? savedMemory = await _redis.StringGetAsync(contextRedisKey);
+
+			if (string.IsNullOrEmpty(savedMemory) && !string.IsNullOrWhiteSpace(conv.AiContext))
+			{
+				savedMemory = conv.AiContext;
+				await _redis.StringSetAsync(contextRedisKey, savedMemory, TimeSpan.FromHours(24));
+			}
+
+			if (!string.IsNullOrWhiteSpace(savedMemory))
+			{
+				systemPrompt += $"\n\n{savedMemory}\n" +
+					"Keep these remembered facts and small personal details in mind—subtly weave something relevant in naturally when it fits (never list facts robotically).";
+			}
 
 			if (selectedMediaToSend != null)
 			{
@@ -530,6 +557,11 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 
 					await _inboxService.SaveBotReplyAsync(conv.Id, inboxLabel, mediaUrl: inboxMediaUrl, mediaType: selectedMediaToSend.MediaType);
 
+					if (shouldExtractPersonalFact)
+					{
+						await TryUpdateLongTermMemoryAsync(conv, chatHistory, unreadUserMsgsCount, msg.SenderName, context.CancellationToken);
+					}
+
 					_logger.LogInformation("🖼️ [TG Channel DM] Отправлено {Type} из «{Cat}» пользователю {User}.",
 						selectedMediaToSend.MediaType, selectedMediaCategoryName, msg.SenderName);
 				}
@@ -545,6 +577,11 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 						try { File.Delete(tempLocalPath); } catch { }
 					}
 				}
+			}
+
+			if (shouldExtractPersonalFact)
+			{
+				await TryUpdateLongTermMemoryAsync(conv, chatHistory, unreadUserMsgsCount, msg.SenderName, context.CancellationToken);
 			}
 
 			_logger.LogInformation("✅ [TG Channel DM] Ответ отправлен в Инбокс и пользователю {User} (канал '{Channel}', topic {TopicId}).",
@@ -585,6 +622,93 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 		{
 			_logger.LogWarning(ex, "⚠️ [TG Channel DM] Ошибка при отправке реакции на #{MsgId}", messageId);
 		}
+	}
+
+	private async Task TryUpdateLongTermMemoryAsync(
+		Data.Entities.Inbox.InboxConversation conv,
+		List<AiRequest> chatHistory,
+		int unreadCount,
+		string senderName,
+		CancellationToken ct)
+	{
+		try
+		{
+			var latestUserMessages = chatHistory
+				.Where(m => m.Role == "user")
+				.TakeLast(Math.Max(1, Math.Min(unreadCount, 5)))
+				.Select(m => m.Text)
+				.ToList();
+
+			if (latestUserMessages.Count == 0) return;
+
+			string existingMemory = ExtractMemoryBody(conv.AiContext);
+			string existingBlock = string.IsNullOrWhiteSpace(existingMemory) ? "None" : existingMemory;
+			string latestBlock = string.Join("\n", latestUserMessages);
+
+			string prompt =
+				"You maintain a detailed long-term memory dossier about a Telegram user for an AI assistant.\n\n" +
+				$"Existing memory facts:\n{existingBlock}\n\n" +
+				$"Latest user message(s):\n{latestBlock}\n\n" +
+				"Task:\n" +
+				"Extract ANY personal facts AND small characterizing details about the user from the latest message(s) " +
+				"(real name, age, city/country/travel, job/study, daily schedule, hobbies, gym/sports, pets, car, " +
+				"things they like or dislike, favorite food/drinks/music/movies, style/appearance details, " +
+				"personal tastes, what they find attractive, relationship status, plans, or quirks) " +
+				"and merge them with existing facts.\n" +
+				"Rules:\n" +
+				"- Replace outdated/conflicting facts (e.g. if user moved to a new city, update it).\n" +
+				"- Keep max 20 concise bullet points in Russian, each starting with \"- \".\n" +
+				"- Capture even subtle preferences (e.g. '- Любит брюнеток', '- Пьёт кофе по утрам', '- Работает в ночную смену').\n" +
+				"- Do NOT invent anything. Ignore empty greetings ('привет', 'how are you') or compliments purely about the assistant with zero info about the user.\n" +
+				"- If there are NO new details to add or update, output EXACTLY: NO_CHANGES\n" +
+				"- Otherwise output ONLY the updated bullet list starting with \"- \".";
+
+			var extracted = await _aiService.GeminiRequestWithUsageAsync(prompt, null);
+			if (extracted == null || string.IsNullOrWhiteSpace(extracted.Text)) return;
+
+			string trimmed = extracted.Text.Trim();
+			if (trimmed.Contains("NO_CHANGES", StringComparison.OrdinalIgnoreCase))
+			{
+				_logger.LogInformation("🧠 [TG Long Memory] Новых деталей для {User} не найдено (NO_CHANGES).", senderName);
+				return;
+			}
+
+			var bulletLines = trimmed
+				.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+				.Select(l => l.Trim())
+				.Where(l => l.StartsWith("-") || l.StartsWith("•") || l.StartsWith("*"))
+				.Select(l => "- " + l.TrimStart('-', '•', '*', ' '))
+				.Distinct()
+				.Take(20)
+				.ToList();
+
+			if (bulletLines.Count == 0) return;
+
+			string mergedContext = $"{MemorySectionMarker}\n{string.Join("\n", bulletLines)}";
+
+			await _db.InboxConversations
+				.Where(c => c.Id == conv.Id)
+				.ExecuteUpdateAsync(s => s.SetProperty(c => c.AiContext, mergedContext), ct);
+
+			conv.AiContext = mergedContext;
+
+			var contextRedisKey = $"tg_dm:user_context:{conv.BotId}:{conv.Id}";
+			await _redis.StringSetAsync(contextRedisKey, mergedContext, TimeSpan.FromHours(24));
+
+			_logger.LogInformation("🧠 [TG Long Memory] Обновлена долгая память {User} (фактов: {Count}).", senderName, bulletLines.Count);
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "⚠️ [TG Long Memory] Не удалось обновить долгую память для {User}", senderName);
+		}
+	}
+
+	private static string ExtractMemoryBody(string? aiContext)
+	{
+		if (string.IsNullOrWhiteSpace(aiContext)) return string.Empty;
+		int start = aiContext.IndexOf(MemorySectionMarker, StringComparison.OrdinalIgnoreCase);
+		if (start < 0) return aiContext.Trim();
+		return aiContext.Substring(start + MemorySectionMarker.Length).Trim();
 	}
 
 	private async Task<string> ResolveOrAnalyzeTelegramMediaAsync(

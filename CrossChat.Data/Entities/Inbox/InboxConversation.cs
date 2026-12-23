@@ -63,5 +63,8 @@ namespace CrossChat.Data.Entities.Inbox
 
 		// Накопительный счётчик именно наших ответов (бот + менеджер) в переписке
 		public int TotalOutgoingMessagesCount { get; set; } = 0;
+
+		// Долгая память ИИ о собеседнике (MEMORY FACTS) для Telegram-канала и других сетей Инбокса
+		public string? AiContext { get; set; }
 	}
 }

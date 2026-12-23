@@ -571,7 +571,7 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 					}
 				}
 
-				shouldExtractPersonalFact = decision.ContainsPersonalFactProb >= 0.35;
+				shouldExtractPersonalFact = decision.ContainsPersonalFactProb >= 0.25;
 
 				// 5. СМАЙЛИК, СТИКЕР ИЛИ "ОК, СПАСИБО" -> СТАВИМ РЕАКЦИЮ И ВЫХОДИМ,
 				// ТОЛЬКО ЕСЛИ НЕ НУЖНО ОТПРАВЛЯТЬ НИ МЕДИА, НИ ГОЛОСОВОЕ!
@@ -643,6 +643,8 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 
 			systemPrompt += "\n\nKeep this profile info in mind. If he is not subscribed yet, you may tease him to follow you at most once in the conversation when it fits naturally—never nag repeatedly.\n"
 				+ userContextInfo;
+
+			systemPrompt += "\nIf MEMORY FACTS are present above, subtly weave one small relevant detail in naturally when it fits (never list facts robotically).";
 
 			var localNow = DateTimeNow;
 			string dayPeriod = localNow.Hour switch
@@ -1087,19 +1089,22 @@ public class ReplyConsumer : IConsumer<ProcessDialogReply>
 			string latestBlock = string.Join("\n", latestUserMessages);
 
 			string prompt =
-				"You maintain a concise long-term memory dossier about an Instagram user for an AI assistant.\n\n" +
-				$"Existing memory facts:\n{existingBlock}\n\n" +
-				$"Latest user message(s):\n{latestBlock}\n\n" +
-				"Task:\n" +
-				"Extract any NEW lasting personal facts about the user from the latest message(s) " +
-				"(real name, age, city/country/travel, job/occupation, hobbies, pets, relationships, birthday/plans, stable preferences) " +
-				"and merge them with existing facts.\n" +
-				"Rules:\n" +
-				"- Replace outdated/conflicting facts (e.g. if user moved to a new city, update it).\n" +
-				"- Keep max 15 ultra-concise bullet points in Russian, each starting with \"- \".\n" +
-				"- Do NOT invent anything. Ignore small talk, compliments, or temporary phrases like 'how are you'.\n" +
-				"- If there are NO new lasting facts to add or update, output EXACTLY: NO_CHANGES\n" +
-				"- Otherwise output ONLY the updated bullet list starting with \"- \".";
+ 				"You maintain a detailed long-term memory dossier about an Instagram user for an AI assistant.\n\n" +
+ 				$"Existing memory facts:\n{existingBlock}\n\n" +
+ 				$"Latest user message(s):\n{latestBlock}\n\n" +
+ 				"Task:\n" +
+ 				"Extract ANY personal facts AND small characterizing details about the user from the latest message(s) " +
+ 				"(real name, age, city/country/travel, job/study, daily schedule, hobbies, gym/sports, pets, car, " +
+ 				"things they like or dislike, favorite food/drinks/music/movies, style/appearance details, " +
+ 				"personal tastes, what they find attractive, relationship status, plans, or quirks) " +
+ 				"and merge them with existing facts.\n" +
+ 				"Rules:\n" +
+ 				"- Replace outdated/conflicting facts (e.g. if user moved to a new city, update it).\n" +
+ 				"- Keep max 20 concise bullet points in Russian, each starting with \"- \".\n" +
+ 				"- Capture even subtle preferences (e.g. '- Любит брюнеток', '- Пьёт кофе по утрам', '- Работает в ночную смену').\n" +
+ 				"- Do NOT invent anything. Ignore empty greetings ('привет', 'how are you') or compliments purely about the assistant with zero info about the user.\n" +
+ 				"- If there are NO new details to add or update, output EXACTLY: NO_CHANGES\n" +
+ 				"- Otherwise output ONLY the updated bullet list starting with \"- \".";
 
 			var extracted = await _aiService.GeminiRequestWithUsageAsync(prompt, null);
 			if (extracted == null || string.IsNullOrWhiteSpace(extracted.Text)) return extracted;
