@@ -303,7 +303,7 @@ public class TelegramChannelDmReplyConsumer : IConsumer<TelegramChannelDmReplyCo
 				}
 
 				// Выбор фото/видео из Медиатеки (без аудио, как ты просил)
-				if (availableGalleryItems.Count > 0 && decision.WantsMediaProb >= 0.72)
+				if (availableGalleryItems.Count > 0 && decision.WantsMediaProb >= 0.62)
 				{
 					bool isMediaOnCooldown = await _redis.KeyExistsAsync(mediaCooldownKey);
 					if (isMediaOnCooldown && decision.WantsMediaProb < 0.90)
