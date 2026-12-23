@@ -3,12 +3,16 @@ using CrossChat.Data;
 using CrossChat.Data.Entities;
 using CrossChat.Integrations.Enums;
 using CrossChat.Integrations.Interfaces;
+using CrossChat.Integrations.Interfaces.Google;
 using CrossChat.Integrations.Models;
+using CrossChat.Integrations.Models.Site;
+using CrossChat.Integrations.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Telegram.Bot;
+using static CrossChat.Infrastructure.Constants.EnvConstants;
 
 namespace CrossChat.Controllers
 {
@@ -21,19 +25,26 @@ namespace CrossChat.Controllers
 		private readonly ILogger<TelegramChannelController> _logger;
 		private readonly ITelegramBotClient _botClient;
 		private readonly ITelegramService _telegramService;
+		private readonly IGoogleDriveUploader _googleDriveUploader;
+		private readonly SiteSettings _siteSettings;
 
 		public TelegramChannelController(
 			AppDbContext db,
 			IDistributedCache cache,
 			ILogger<TelegramChannelController> logger,
 			ITelegramBotClient botClient,
-			ITelegramService telegramService) // <-- ДОБАВЛЕНО
+			ITelegramService telegramService,
+			IGoogleDriveUploader googleDriveUploader,
+			SiteSettings siteSettings
+			) // <-- ДОБАВЛЕНО
 		{
 			_db = db;
 			_cache = cache;
 			_logger = logger;
 			_botClient = botClient;
 			_telegramService = telegramService;
+			_googleDriveUploader = googleDriveUploader;
+			_siteSettings = siteSettings;
 		}
 
 		// ==========================================================
@@ -106,7 +117,12 @@ namespace CrossChat.Controllers
 			string? directMessagesPromptStage3 = null,
 			int directMessagesStage3After = 20,
 			int maxAnswerMessagesCount = 100,
-			string? dailyLimitPrompt = null)
+			string? dailyLimitPrompt = null,
+			bool isAutoMediaEnabled = false,
+			bool processPhotos = false,
+			bool processVideos = false,
+			bool processAudios = false
+		)
 		{
 			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -141,6 +157,11 @@ namespace CrossChat.Controllers
 
 					channel.MaxAnswerMessagesCount = maxAnswerMessagesCount >= 0 ? maxAnswerMessagesCount : 100;
 					channel.DailyLimitPrompt = string.IsNullOrWhiteSpace(dailyLimitPrompt) ? null : dailyLimitPrompt.Trim();
+
+					channel.IsAutoMediaEnabled = isAutoMediaEnabled;
+					channel.ProcessPhotos = processPhotos;
+					channel.ProcessVideos = processVideos;
+					channel.ProcessAudios = processAudios;
 				}
 
 				await _db.SaveChangesAsync();
@@ -175,6 +196,17 @@ namespace CrossChat.Controllers
 				catch (Exception ex)
 				{
 					_logger.LogWarning(ex, "Не удалось выполнить LeaveChat для канала {ChannelId}", settings.ChannelId);
+				}
+
+				var galleryDriveIds = await _db.TelegramChannelMediaItems
+					.AsNoTracking()
+					.Where(m => m.TelegramChannelSettingsId == settings.Id)
+					.Select(m => m.GoogleDriveFileId)
+					.ToListAsync();
+
+				foreach (var driveId in galleryDriveIds)
+				{
+					try { await _googleDriveUploader.DeleteFileByIdAsync(driveId); } catch { }
 				}
 
 				// 3. Удаляем канал из БД
@@ -243,5 +275,235 @@ namespace CrossChat.Controllers
 			ViewBag.BotId = botId;
 			return View(model);
 		}
+
+		// ==========================================================
+		// 🖼️ МЕДИАТЕКА TELEGRAM КАНАЛА
+		// ==========================================================
+		[HttpGet("media-gallery")]
+		public async Task<IActionResult> MediaGallery(int botId)
+		{
+			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+			var settings = await _db.TelegramChannelSettings
+				.FirstOrDefaultAsync(s => s.Id == botId && s.UserId == userId && !s.IsGroup);
+
+			if (settings == null) return NotFound();
+
+			bool hasDefault = await _db.TelegramChannelMediaCategories
+				.AnyAsync(c => c.TelegramChannelSettingsId == botId && c.IsDefault);
+
+			if (!hasDefault)
+			{
+				_db.TelegramChannelMediaCategories.Add(new TelegramChannelMediaCategory
+				{
+					TelegramChannelSettingsId = botId,
+					Name = "Общее",
+					Description = "Общие фото и видео, селфи, лайфстайл",
+					IsDefault = true
+				});
+				await _db.SaveChangesAsync();
+			}
+
+			var categories = await _db.TelegramChannelMediaCategories
+				.AsNoTracking()
+				.Where(c => c.TelegramChannelSettingsId == botId)
+				.Include(c => c.Items)
+					.ThenInclude(i => i.SentHistory)
+				.OrderByDescending(c => c.IsDefault)
+				.ThenBy(c => c.CreatedAtUtc)
+				.ToListAsync();
+
+			ViewBag.Categories = categories;
+			return View("MediaGallery", settings);
+		}
+
+		[HttpPost("media-gallery/toggle-auto")]
+		public async Task<IActionResult> ToggleAutoMedia([FromBody] TgToggleAutoMediaDto dto)
+		{
+			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+			var settings = await _db.TelegramChannelSettings
+				.FirstOrDefaultAsync(s => s.Id == dto.BotId && s.UserId == userId);
+
+			if (settings == null) return Unauthorized();
+
+			settings.IsAutoMediaEnabled = dto.Enabled;
+			await _db.SaveChangesAsync();
+
+			return Ok(new { success = true, enabled = settings.IsAutoMediaEnabled });
+		}
+
+		[HttpPost("media-gallery/categories/create")]
+		public async Task<IActionResult> CreateMediaCategory([FromBody] TgCreateMediaCategoryDto dto)
+		{
+			if (string.IsNullOrWhiteSpace(dto.Name))
+				return BadRequest(new { success = false, error = "Введите название категории" });
+
+			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+			bool isOwner = await _db.TelegramChannelSettings.AnyAsync(s => s.Id == dto.BotId && s.UserId == userId);
+			if (!isOwner) return Unauthorized();
+
+			var category = new TelegramChannelMediaCategory
+			{
+				TelegramChannelSettingsId = dto.BotId,
+				Name = dto.Name.Trim(),
+				Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
+				IsDefault = false
+			};
+
+			_db.TelegramChannelMediaCategories.Add(category);
+			await _db.SaveChangesAsync();
+
+			return Ok(new { success = true, id = category.Id });
+		}
+
+		[HttpPost("media-gallery/categories/delete")]
+		public async Task<IActionResult> DeleteMediaCategory([FromBody] TgDeleteMediaCategoryDto dto)
+		{
+			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+			var category = await _db.TelegramChannelMediaCategories
+				.Include(c => c.TelegramChannelSettings)
+				.Include(c => c.Items)
+				.FirstOrDefaultAsync(c => c.Id == dto.CategoryId && c.TelegramChannelSettings.UserId == userId);
+
+			if (category == null) return NotFound();
+			if (category.IsDefault) return BadRequest(new { success = false, error = "Дефолтную категорию нельзя удалить." });
+
+			foreach (var item in category.Items)
+			{
+				try { await _googleDriveUploader.DeleteFileByIdAsync(item.GoogleDriveFileId); } catch { }
+			}
+
+			_db.TelegramChannelMediaCategories.Remove(category);
+			await _db.SaveChangesAsync();
+
+			return Ok(new { success = true });
+		}
+
+		[HttpPost("media-gallery/upload")]
+		[RequestSizeLimit(100 * 1024 * 1024)]
+		public async Task<IActionResult> UploadGalleryMedia(
+			[FromForm] int botId,
+			[FromForm] int categoryId,
+			[FromForm] List<IFormFile> files)
+		{
+			if (files == null || files.Count == 0)
+				return BadRequest(new { success = false, error = "Файлы не выбраны." });
+
+			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+			var category = await _db.TelegramChannelMediaCategories
+				.Include(c => c.TelegramChannelSettings)
+				.FirstOrDefaultAsync(c => c.Id == categoryId &&
+											c.TelegramChannelSettingsId == botId &&
+											c.TelegramChannelSettings.UserId == userId);
+
+			if (category == null) return NotFound(new { success = false, error = "Категория не найдена." });
+
+			if (!Directory.Exists(_siteSettings.TempFolder))
+				Directory.CreateDirectory(_siteSettings.TempFolder);
+
+			int uploadedCount = 0;
+			var errors = new List<string>();
+
+			foreach (var file in files)
+			{
+				if (file.Length == 0) continue;
+
+				var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+				bool isVideo = ext is ".mp4" or ".mov";
+				bool isImage = ext is ".jpg" or ".jpeg" or ".png" or ".webp";
+
+				if (!isVideo && !isImage)
+				{
+					errors.Add($"{file.FileName}: неподдерживаемый формат (разрешены jpg, png, webp, mp4, mov).");
+					continue;
+				}
+
+				string tempPath = Path.Combine(_siteSettings.TempFolder, $"tg_gal_up_{Guid.NewGuid():N}{ext}");
+				try
+				{
+					using (var fs = new FileStream(tempPath, FileMode.Create))
+					{
+						await file.CopyToAsync(fs);
+					}
+
+					if (isVideo)
+					{
+						tempPath = await VideoService.CompressVideoForDirectAsync(tempPath, _logger);
+						await VideoService.StripAiMetadataAsync(tempPath, _logger);
+					}
+
+					string? thumbBase64 = await VideoService.CreateGalleryThumbnailBase64Async(tempPath, isVideo);
+					long finalSize = new FileInfo(tempPath).Length;
+					string mimeType = isVideo ? "video/mp4" : (ext == ".png" ? "image/png" : "image/jpeg");
+					string driveFileName = $"tg_ch_{botId}_cat_{categoryId}_{Guid.NewGuid():N}{(isVideo ? ".mp4" : ext)}";
+
+					string driveFileId;
+					using (var uploadStream = new FileStream(tempPath, FileMode.Open, FileAccess.Read))
+					{
+						driveFileId = await _googleDriveUploader.UploadStreamAsync(
+							uploadStream,
+							driveFileName,
+							GOOGLE_POSTS_FOLDER_ID,
+							mimeType);
+					}
+
+					_db.TelegramChannelMediaItems.Add(new TelegramChannelMediaItem
+					{
+						TelegramChannelSettingsId = botId,
+						CategoryId = categoryId,
+						MediaType = isVideo ? "video" : "image",
+						GoogleDriveFileId = driveFileId,
+						FileName = Path.GetFileName(file.FileName),
+						MimeType = mimeType,
+						FileSizeBytes = finalSize,
+						ThumbnailBase64 = thumbBase64
+					});
+
+					await _db.SaveChangesAsync();
+					uploadedCount++;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "[TG Media Gallery] Ошибка загрузки файла {Name}", file.FileName);
+					errors.Add($"{file.FileName}: {ex.Message}");
+				}
+				finally
+				{
+					if (System.IO.File.Exists(tempPath))
+					{
+						try { System.IO.File.Delete(tempPath); } catch { }
+					}
+				}
+			}
+
+			return Ok(new { success = uploadedCount > 0, uploadedCount, errors });
+		}
+
+		[HttpPost("media-gallery/items/delete")]
+		public async Task<IActionResult> DeleteGalleryItem([FromBody] TgDeleteGalleryItemDto dto)
+		{
+			var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+			var item = await _db.TelegramChannelMediaItems
+				.Include(i => i.Category)
+					.ThenInclude(c => c.TelegramChannelSettings)
+				.FirstOrDefaultAsync(i => i.Id == dto.ItemId && i.Category.TelegramChannelSettings.UserId == userId);
+
+			if (item == null) return NotFound();
+
+			try { await _googleDriveUploader.DeleteFileByIdAsync(item.GoogleDriveFileId); } catch { }
+
+			_db.TelegramChannelMediaItems.Remove(item);
+			await _db.SaveChangesAsync();
+
+			return Ok(new { success = true });
+		}
+
+		public class TgToggleAutoMediaDto { public int BotId { get; set; } public bool Enabled { get; set; } }
+		public class TgCreateMediaCategoryDto { public int BotId { get; set; } public string Name { get; set; } = string.Empty; public string? Description { get; set; } }
+		public class TgDeleteMediaCategoryDto { public int CategoryId { get; set; } }
+		public class TgDeleteGalleryItemDto { public int ItemId { get; set; } }
 	}
 }

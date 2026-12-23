@@ -1120,6 +1120,118 @@ namespace CrossChat.Data.Migrations
                     b.ToTable("SavedLocations");
                 });
 
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelMediaCategory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("TelegramChannelSettingsId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TelegramChannelSettingsId");
+
+                    b.ToTable("TelegramChannelMediaCategories");
+                });
+
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelMediaItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("GoogleDriveFileId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("MediaType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("MimeType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("TelegramChannelSettingsId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ThumbnailBase64")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("TelegramChannelSettingsId", "CategoryId");
+
+                    b.ToTable("TelegramChannelMediaItems");
+                });
+
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelSentMedia", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ConversationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MediaItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SentAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MediaItemId");
+
+                    b.HasIndex("ConversationId", "MediaItemId")
+                        .IsUnique();
+
+                    b.ToTable("TelegramChannelSentMedias");
+                });
+
             modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelSettings", b =>
                 {
                     b.Property<int>("Id")
@@ -1177,6 +1289,9 @@ namespace CrossChat.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsAutoMediaEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsDirectMessagesEnabled")
                         .HasColumnType("boolean");
 
@@ -1190,6 +1305,15 @@ namespace CrossChat.Data.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("NotifyOnMemberLeft")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ProcessAudios")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ProcessPhotos")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ProcessVideos")
                         .HasColumnType("boolean");
 
                     b.Property<int>("ProfileId")
@@ -1855,6 +1979,47 @@ namespace CrossChat.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelMediaCategory", b =>
+                {
+                    b.HasOne("CrossChat.Data.Entities.TelegramChannelSettings", "TelegramChannelSettings")
+                        .WithMany("MediaCategories")
+                        .HasForeignKey("TelegramChannelSettingsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("TelegramChannelSettings");
+                });
+
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelMediaItem", b =>
+                {
+                    b.HasOne("CrossChat.Data.Entities.TelegramChannelMediaCategory", "Category")
+                        .WithMany("Items")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelSentMedia", b =>
+                {
+                    b.HasOne("CrossChat.Data.Entities.Inbox.InboxConversation", "Conversation")
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CrossChat.Data.Entities.TelegramChannelMediaItem", "MediaItem")
+                        .WithMany("SentHistory")
+                        .HasForeignKey("MediaItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Conversation");
+
+                    b.Navigation("MediaItem");
+                });
+
             modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelSettings", b =>
                 {
                     b.HasOne("CrossChat.Data.Entities.Profile", "Profile")
@@ -2053,6 +2218,21 @@ namespace CrossChat.Data.Migrations
                     b.Navigation("XSettingsList");
 
                     b.Navigation("YouTubeSettingsList");
+                });
+
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelMediaCategory", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelMediaItem", b =>
+                {
+                    b.Navigation("SentHistory");
+                });
+
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramChannelSettings", b =>
+                {
+                    b.Navigation("MediaCategories");
                 });
 
             modelBuilder.Entity("CrossChat.Data.Entities.TrackedHashtag", b =>

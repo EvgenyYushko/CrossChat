@@ -328,7 +328,7 @@
             else
             {
                 <!-- ТРИ КНОПКИ ДЕЙСТВИЯ -->
-                <div class="action-buttons-group" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 1.5rem; margin-bottom: 1rem;">
+                <div class="action-buttons-group" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 1.5rem; margin-bottom: 1rem;">
                     <a href="/auth/console?provider=telegramchannel&botId=@Model.Id&username=@Model.ChannelTitle" class="btn btn-console" style="padding: 12px 6px;">
                         💻 Консоль
                     </a>
@@ -337,6 +337,9 @@
                     </a>
                     <a href="/telegram-channel/analytics?botId=@Model.Id" class="btn btn-tg" style="padding: 12px 6px;">
                         📊 Аналитика
+                    </a>
+                    <a href="/telegram-channel/media-gallery?botId=@Model.Id" class="btn" style="background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%); color: white; box-shadow: 0 4px 12px rgba(245, 158, 11, 0.25); padding: 12px 6px;">
+                        🖼️ Медиатека
                     </a>
                 </div>
             }
@@ -607,6 +610,45 @@
                                            style="width:100%; box-sizing:border-box; background:var(--input-bg); border:1px solid var(--glass-border); color:var(--text-main); padding:10px 14px; border-radius:10px; font-size:1.15rem;"
                                            placeholder="👍❤🔥💋">
                                 </div>
+                            </div>
+
+                            <!-- АВТООТПРАВКА ФОТО/ВИДЕО ИЗ МЕДИАТЕКИ -->
+                            <div style="background: rgba(245, 158, 11, 0.06); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 12px; padding: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+                                <div>
+                                    <label style="margin: 0; font-weight: 700; color: white; cursor: pointer;" for="tgAutoMediaToggle">
+                                        🖼️ Отправлять фото/видео из Медиатеки в ЛС
+                                    </label>
+                                    <small style="display: block; color: var(--text-secondary); font-size: 0.75rem; margin-top: 3px;">
+                                        Бот сам подбирает категорию из <a href="/telegram-channel/media-gallery?botId=@Model.Id" style="color:#38bdf8; text-decoration:none; font-weight:600;">Медиатеки</a> и не повторяет уже отправленные файлы.
+                                    </small>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="tgAutoMediaToggle" name="isAutoMediaEnabled" value="true" @(Model.IsAutoMediaEnabled ? "checked" : "")>
+                                    <span class="slider"></span>
+                                </label>
+                                <input type="hidden" name="isAutoMediaEnabled" value="false">
+                            </div>
+
+                            <!-- ОБРАБОТКА ВХОДЯЩИХ МЕДИА ИИ -->
+                            <div style="background: rgba(255, 255, 255, 0.02); border: 1px solid var(--glass-border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+                                <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-main);">
+                                    👁️ Понимание входящих медиа от подписчика (Gemini)
+                                </div>
+                                <label style="display: flex; align-items: center; justify-content: space-between; margin: 0; cursor: pointer;">
+                                    <span style="font-size: 0.85rem; color: var(--text-secondary);">📷 Фото анализ</span>
+                                    <input type="checkbox" name="processPhotos" value="true" @(Model.ProcessPhotos ? "checked" : "") style="width: 16px; height: 16px; accent-color: #10b981;">
+                                    <input type="hidden" name="processPhotos" value="false">
+                                </label>
+                                <label style="display: flex; align-items: center; justify-content: space-between; margin: 0; cursor: pointer;">
+                                    <span style="font-size: 0.85rem; color: var(--text-secondary);">🎬 Видео анализ</span>
+                                    <input type="checkbox" name="processVideos" value="true" @(Model.ProcessVideos ? "checked" : "") style="width: 16px; height: 16px; accent-color: #10b981;">
+                                    <input type="hidden" name="processVideos" value="false">
+                                </label>
+                                <label style="display: flex; align-items: center; justify-content: space-between; margin: 0; cursor: pointer;">
+                                    <span style="font-size: 0.85rem; color: var(--text-secondary);">🎙️ Аудио / голосовые анализ</span>
+                                    <input type="checkbox" name="processAudios" value="true" @(Model.ProcessAudios ? "checked" : "") style="width: 16px; height: 16px; accent-color: #10b981;">
+                                    <input type="hidden" name="processAudios" value="false">
+                                </label>
                             </div>
 
                             <!-- СУТОЧНЫЙ ЛИМИТ И ФИНАЛЬНЫЙ ПРОМПТ -->

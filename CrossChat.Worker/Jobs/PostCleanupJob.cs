@@ -113,7 +113,7 @@ namespace CrossChat.Worker.Jobs
 				{
 					bool isStillUsed =
 						await db.PostMedia.AnyAsync(m => m.GoogleDriveFileId == driveId || m.ThumbnailDriveFileId == driveId) ||
-						await db.InstagramMediaItems.AnyAsync(m => m.GoogleDriveFileId == driveId);
+						await db.InstagramMediaItems.AnyAsync(m => m.GoogleDriveFileId == driveId) || await db.TelegramChannelMediaItems.AnyAsync(m => m.GoogleDriveFileId == driveId);
 
 					if (!isStillUsed)
 					{

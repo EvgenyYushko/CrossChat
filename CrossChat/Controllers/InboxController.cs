@@ -9,6 +9,7 @@ using CrossChat.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Telegram.Bot;
 using static CrossChat.Infrastructure.Constants.AppConstants;
 
 namespace CrossChat.Controllers
@@ -23,6 +24,7 @@ namespace CrossChat.Controllers
 		private readonly HttpClient _httpClient; // <-- ОБЪЯВЛЯЕМ ПОЛЕ
 		private readonly IAiService _aiService;
 		private readonly IVoiceService _voiceService; // <-- ДОБАВЛЯЕМ ПОЛЕ
+		private readonly ITelegramBotClient _telegramBotClient;
 
 		public InboxController(
 			AppDbContext db,
@@ -30,7 +32,9 @@ namespace CrossChat.Controllers
 			ILogger<InboxController> logger,
 			HttpClient httpClient,
 			IAiService aiService,
-			IVoiceService voiceService) // <-- ВНЕДРЯЕМ В КОНСТРУКТОР
+			IVoiceService voiceService,
+			ITelegramBotClient telegramBotClient
+		) // <-- ВНЕДРЯЕМ В КОНСТРУКТОР
 		{
 			_db = db;
 			_inboxService = inboxService;
@@ -38,6 +42,7 @@ namespace CrossChat.Controllers
 			_httpClient = httpClient;
 			_aiService = aiService;
 			_voiceService = voiceService;
+			_telegramBotClient = telegramBotClient;
 		}
 
 		[HttpGet]
@@ -215,6 +220,34 @@ namespace CrossChat.Controllers
 			var msg = await _db.InboxMessages.AsNoTracking().FirstOrDefaultAsync(m => m.Id == messageId);
 			if (msg == null || string.IsNullOrEmpty(msg.MediaUrl))
 				return NotFound();
+
+			if (msg.MediaUrl.StartsWith("tg_file:", StringComparison.Ordinal))
+			{
+				try
+				{
+					string tgFileId = msg.MediaUrl.Substring("tg_file:".Length);
+					var tgFile = await _telegramBotClient.GetFile(tgFileId);
+					if (string.IsNullOrEmpty(tgFile.FilePath)) return NotFound();
+
+					using var ms = new MemoryStream();
+					await _telegramBotClient.DownloadFile(tgFile.FilePath, ms);
+
+					string tgContentType = msg.MediaType switch
+					{
+						"video" => "video/mp4",
+						"audio" => "audio/ogg",
+						_ => "image/jpeg"
+					};
+
+					Response.Headers.CacheControl = "public, max-age=86400";
+					return File(ms.ToArray(), tgContentType);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "[Inbox Media] Не удалось скачать Telegram-файл для сообщения {MsgId}", messageId);
+					return NotFound();
+				}
+			}
 
 			try
 			{

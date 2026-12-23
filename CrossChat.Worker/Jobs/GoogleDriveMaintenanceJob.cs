@@ -76,9 +76,15 @@ namespace CrossChat.Worker.Jobs
 						.Select(m => m.GoogleDriveFileId)
 						.ToListAsync();
 
+					var tgGalleryMediaIds = await db.TelegramChannelMediaItems
+						.AsNoTracking()
+						.Select(m => m.GoogleDriveFileId)
+						.ToListAsync();
+
 					activeDbFileIds = originalIds
 						.Concat(thumbnailIds)
 						.Concat(galleryMediaIds)
+						.Concat(tgGalleryMediaIds)
 						.Distinct()
 						.ToHashSet();
 				}

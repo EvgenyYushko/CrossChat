@@ -67,5 +67,13 @@ namespace CrossChat.Data.Entities
 
 		// Финальный промпт при достижении суточного лимита
 		public string? DailyLimitPrompt { get; set; } = "Это твой последний ответ на сегодня, так как дневной лимит сообщений исчерпан. Обязательно ответь на вопрос собеседника, но в конце мягко и естественно попрощайся до завтра в своем стиле. Будь краткой и теплой. Отвечай строго на языке собеседника!";
+
+		// === УМНАЯ МЕДИАТЕКА И АНАЛИЗ ВХОДЯЩИХ МЕДИА В ЛС КАНАЛА ===
+		public bool IsAutoMediaEnabled { get; set; } = false;
+		public bool ProcessPhotos { get; set; } = false;
+		public bool ProcessVideos { get; set; } = false;
+		public bool ProcessAudios { get; set; } = false;
+
+		public ICollection<TelegramChannelMediaCategory> MediaCategories { get; set; } = new List<TelegramChannelMediaCategory>();
 	}
 }

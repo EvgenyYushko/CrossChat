@@ -49,6 +49,10 @@ namespace CrossChat.Data
 		public DbSet<InstagramMediaItem> InstagramMediaItems { get; set; }
 		public DbSet<InstagramCustomerSentMedia> InstagramCustomerSentMedias { get; set; }
 
+		public DbSet<TelegramChannelMediaCategory> TelegramChannelMediaCategories { get; set; }
+		public DbSet<TelegramChannelMediaItem> TelegramChannelMediaItems { get; set; }
+		public DbSet<TelegramChannelSentMedia> TelegramChannelSentMedias { get; set; }
+
 		protected override void OnModelCreating(ModelBuilder modelBuilder)
 		{
 			base.OnModelCreating(modelBuilder);
@@ -88,6 +92,13 @@ namespace CrossChat.Data
 
 			modelBuilder.Entity<InstagramCustomerSentMedia>()
 				.HasIndex(s => new { s.CustomerId, s.MediaItemId })
+				.IsUnique();
+
+			modelBuilder.Entity<TelegramChannelMediaItem>()
+				.HasIndex(m => new { m.TelegramChannelSettingsId, m.CategoryId });
+
+			modelBuilder.Entity<TelegramChannelSentMedia>()
+				.HasIndex(s => new { s.ConversationId, s.MediaItemId })
 				.IsUnique();
 		}
 	}

@@ -166,7 +166,7 @@ builder.Services.AddQuartz(q =>
 	q.AddTrigger(opts => opts
 		.ForJob(radarJobKey)
 		.WithIdentity($"{nameof(TrendRadarSyncJob)}-Trigger")
-		.WithSimpleSchedule(x => x.WithIntervalInHours(4).RepeatForever()));
+		.WithSimpleSchedule(x => x.WithIntervalInHours(24).RepeatForever()));
 
 	// 8
 	// Регистрация плановой ночной очистки архивных постов

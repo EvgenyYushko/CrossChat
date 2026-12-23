@@ -19,8 +19,6 @@ using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 using static CrossChat.Helpers.TimeZoneHelper;
 using static CrossChat.Infrastructure.Constants.AppConstants;
-using System.Text.Json; 
-using CrossChat.Integrations.Models;
 
 namespace CrossChat.Controllers
 {
@@ -239,6 +237,37 @@ namespace CrossChat.Controllers
 
 					if (channel == null) return Ok();
 
+					string? tgFileId = null;
+					string? tgMediaType = null;
+
+					if (msg.Photo != null && msg.Photo.Length > 0)
+					{
+						tgFileId = msg.Photo[^1].FileId;
+						tgMediaType = "image";
+					}
+					else if (msg.Video != null)
+					{
+						tgFileId = msg.Video.FileId;
+						tgMediaType = "video";
+					}
+					else if (msg.VideoNote != null)
+					{
+						tgFileId = msg.VideoNote.FileId;
+						tgMediaType = "video";
+					}
+					else if (msg.Voice != null)
+					{
+						tgFileId = msg.Voice.FileId;
+						tgMediaType = "audio";
+					}
+					else if (msg.Audio != null)
+					{
+						tgFileId = msg.Audio.FileId;
+						tgMediaType = "audio";
+					}
+
+					string? mediaUrlForInbox = !string.IsNullOrEmpty(tgFileId) ? $"tg_file:{tgFileId}" : null;
+
 					string incomingText = !string.IsNullOrWhiteSpace(msg.Text) ? msg.Text.Trim()
 						: !string.IsNullOrWhiteSpace(msg.Caption) ? msg.Caption.Trim()
 						: msg.Photo != null ? "📷 Фотография"
@@ -287,15 +316,17 @@ namespace CrossChat.Controllers
 							channel.Id.ToString(),
 							externalUserId,
 							externalMsgId,
-							incomingText);
+							incomingText,
+							mediaUrlForInbox,
+							tgMediaType);
 
 						_logger.LogInformation("[TG Channel DM] 👤 Ответ владельца из Telegram сохранён в Инбокс #{ConvId}. ИИ на паузе 2ч.", conv.Id);
 						return Ok();
 					}
 
 					// 4. Входящее от подписчика -> пушим в Инбокс мгновенно (даже если автоответ ИИ выключен!)
-					await _inboxService.SaveIncomingMessageAsync(conv.Id, externalMsgId, incomingText);
-
+					await _inboxService.SaveIncomingMessageAsync(conv.Id, externalMsgId, incomingText, mediaUrlForInbox, tgMediaType);
+					
 					if (!channel.IsActive || !channel.IsDirectMessagesEnabled)
 						return Ok();
 
