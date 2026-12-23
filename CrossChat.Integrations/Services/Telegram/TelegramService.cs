@@ -109,7 +109,7 @@ namespace CrossChat.Integrations.Services.Telegram
 			catch (Exception ex)
 			{
 				Console.WriteLine(ex.Message);
-				return null;
+				throw;
 			}
 			finally
 			{
@@ -514,7 +514,7 @@ namespace CrossChat.Integrations.Services.Telegram
 			catch (Exception ex)
 			{
 				Console.WriteLine($"[Telegram] Ошибка при отправке медиа-альбома: {ex.Message}");
-				return null;
+				throw;
 			}
 			finally
 			{

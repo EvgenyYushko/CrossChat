@@ -111,7 +111,11 @@ public class TelegramChannelPublisher : ISocialPublisher
 			else
 			{
 				await _console.Log($"Отправка альбома из {visualMedia.Count} файлов в Telegram...", settings.UserId, state.BotId);
-				await _service.SendMediaAlbumAsync(settings.ChannelId, visualMedia, caption, inlineKeyboard, hasSpoiler: state.HasSpoiler);
+				var albumMessages = await _service.SendMediaAlbumAsync(settings.ChannelId, visualMedia, caption, inlineKeyboard, hasSpoiler: state.HasSpoiler);
+				if (albumMessages == null || albumMessages.Length == 0)
+				{
+					throw new Exception("Telegram не подтвердил публикацию медиа-альбома.");
+				}
 			}
 
 			if (audioItem != null)

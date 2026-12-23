@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Quartz;
 using static CrossChat.Infrastructure.Constants.EnvConstants;
 using static CrossChat.Worker.Helpers.TimeZoneHelper;
 
@@ -40,6 +41,7 @@ namespace CrossChat.Controllers
 		private readonly ILogger<PlannerController> _logger;
 		private readonly IVoiceService _voiceService; // <-- ВНЕДРЯЕМ
 		private readonly IAiService _aiService;                           // <-- ВНЕДРЯЕМ
+		private readonly ISchedulerFactory _schedulerFactory;
 
 		public PlannerController(
 			AppDbContext db,
@@ -48,7 +50,9 @@ namespace CrossChat.Controllers
 			IHubContext<InboxHub> hubContext,
 			ILogger<PlannerController> logger,
 			IVoiceService voiceService,
-			IAiService aiService)
+			IAiService aiService,
+			ISchedulerFactory schedulerFactory
+			)
 		{
 			_db = db;
 			_postService = postService;
@@ -57,6 +61,7 @@ namespace CrossChat.Controllers
 			_logger = logger;
 			_voiceService = voiceService;
 			_aiService = aiService;
+			_schedulerFactory = schedulerFactory;
 		}
 
 		[HttpGet]
@@ -215,7 +220,9 @@ namespace CrossChat.Controllers
 			[FromForm] int recurrenceInterval,
 			[FromForm] int recurrenceCount,
 			[FromForm] string? uploadId,
-			List<IFormFile> images)
+			List<IFormFile> images,
+			[FromForm] bool publishNow = false
+			)
 		{
 			// 🚀 ПРОВЕРКА №1: Вдруг пользователь нажал отмену ЕЩЁ ДО того, как файл докачался на сервер?
 			if (!string.IsNullOrEmpty(uploadId) && _cancelledUploadIds.ContainsKey(uploadId))
@@ -241,7 +248,8 @@ namespace CrossChat.Controllers
 
 			try
 			{
-				var utcDate = DateTime.SpecifyKind(showDate, DateTimeKind.Utc);
+				var effectiveDate = publishNow ? DateTimeNow : showDate;
+				var utcDate = DateTime.SpecifyKind(effectiveDate, DateTimeKind.Utc);
 				var post = new BlogPost
 				{
 					Id = Guid.NewGuid(),
@@ -321,6 +329,11 @@ namespace CrossChat.Controllers
 					await _postService.AddPostAsync(post);
 				}
 
+				if (publishNow)
+				{
+					await TriggerPostPublishingNowAsync();
+				}
+
 				return RedirectToAction("Index", "Planner", new { profileId, network = networkType, botId });
 			}
 			// 1. Клиент нажал отмену во время передачи на сервер (с телефона):
@@ -363,7 +376,9 @@ namespace CrossChat.Controllers
 			// ФЛАГ: ПРИМЕНИТЬ КО ВСЕЙ СЕРИИ:
 			[FromForm] bool updateSeries,
 			[FromForm] string? uploadId,
-			List<IFormFile> images)
+			List<IFormFile> images,
+			[FromForm] bool publishNow = false
+			)
 		{
 			// 🚀 ПРОВЕРКА №1: Вдруг пользователь нажал отмену ЕЩЁ ДО того, как файл докачался на сервер?
 			if (!string.IsNullOrEmpty(uploadId) && _cancelledUploadIds.ContainsKey(uploadId))
@@ -392,7 +407,8 @@ namespace CrossChat.Controllers
 				var post = await _postService.GetPostByIdAsync(id);
 				if (post == null) return NotFound();
 
-				post.ShowDate = DateTime.SpecifyKind(showDate, DateTimeKind.Utc);
+				var effectiveDate = publishNow ? DateTimeNow : showDate;
+				post.ShowDate = DateTime.SpecifyKind(effectiveDate, DateTimeKind.Utc);
 
 				if (!FillNetworkData(post, networkType, selectedNetworks, caption, botId))
 				{
@@ -472,6 +488,11 @@ namespace CrossChat.Controllers
 
 					await _db.SaveChangesAsync();
 					_logger.LogInformation("[Planner] Серия постов (GroupId: {GroupId}) успешно обновлена.", post.RecurrenceGroupId.Value);
+				}
+
+				if (publishNow)
+				{
+					await TriggerPostPublishingNowAsync();
 				}
 
 				return RedirectToAction("Index", "Planner", new { profileId, network = networkType, botId });
@@ -1397,6 +1418,20 @@ namespace CrossChat.Controllers
 					return profile.YouTubeSettingsList.FirstOrDefault(x => x.IsActive)?.Id ?? 0;
 				default:
 					return 0;
+			}
+		}
+
+		private async Task TriggerPostPublishingNowAsync()
+		{
+			try
+			{
+				var scheduler = await _schedulerFactory.GetScheduler();
+				await scheduler.TriggerJob(new JobKey("PostPublishingJob"));
+				_logger.LogInformation("🚀 [Planner] Запущена немедленная публикация (TriggerJob: PostPublishingJob).");
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "⚠️ [Planner] Не удалось мгновенно запустить PostPublishingJob (пост выйдет на ближайшем плановом тике).");
 			}
 		}
 	}

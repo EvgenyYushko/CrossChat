@@ -546,10 +546,29 @@
         .form-actions {
             display: flex;
             flex-direction: row-reverse;
+            flex-wrap: wrap;
             gap: 0.75rem;
             margin-top: 1.75rem;
             align-items: center;
         }
+
+        .btn-publish-now {
+            padding: 0.7rem 1.25rem;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border: none;
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
+        }
+
+            .btn-publish-now:hover {
+                filter: brightness(1.08);
+                transform: translateY(-1px);
+            }
 
         .btn-primary, .btn-cancel, .btn-danger {
             padding: 0.7rem 1.25rem;
@@ -1568,6 +1587,7 @@
                 </div>
                 <div class="form-actions">
                     <button id="postForm-ok" type="submit" class="btn-primary">Сохранить</button>
+                    <button id="publishNowBtn" type="button" class="btn-publish-now" onclick="publishPostNow()">🚀 Опубликовать сейчас</button>
                     <button type="button" class="btn-cancel" onclick="closeModal()">Отмена</button>
                     <input type="hidden" name="postId" id="postId" />
                     <button type="button" id="deleteBtn" class="btn-danger" onclick="deletePost()">Удалить пост</button>
@@ -2362,6 +2382,15 @@
                                 }
                             }
 
+                            const publishNowBtn = document.getElementById('publishNowBtn');
+                            if (publishNowBtn) {
+                                const hasUnpublished = activeNets.some(k => {
+                                    const st = networks[k]?.status ?? networks[k]?.Status;
+                                    return st !== "Published" && st !== 2;
+                                });
+                                publishNowBtn.style.display = (!isImageEditingLocked && hasUnpublished) ? 'inline-block' : 'none';
+                            }
+
                             // === 1. ПОДГРУЗКА НАСТРОЕК TELEGRAM (ЗВЁЗДЫ, КНОПКИ, КРУЖОЧКИ) ===
                             let tgChannelsData = [];
                             let isNotePost = false;
@@ -2995,6 +3024,12 @@
                 if (submitBtn) submitBtn.disabled = false;
                 if (cancelBtn) cancelBtn.style.display = 'inline-block';
 
+                const publishNowBtn = document.getElementById('publishNowBtn');
+                if (publishNowBtn) {
+                    publishNowBtn.disabled = false;
+                    publishNowBtn.style.display = 'inline-block';
+                }
+
                 dateInput.disabled = false;
                 const fileInput = document.getElementById('fileInput');
                 if (fileInput) {
@@ -3187,7 +3222,7 @@
             });
 
             // Функция отправки формы через AJAX с отслеживанием прогресса
-            async function submitFormWithProgress() {
+            async function submitFormWithProgress(publishNow = false) {
                 const form = document.getElementById('postForm');
                 const currentNetwork = "@ViewBag.Network";
                 const selectedNets = form.querySelectorAll('input[name="selectedNetworks"]:checked');
@@ -3215,6 +3250,8 @@
                 submitBtn.disabled = true;
                 deleteBtn.style.display = 'none';
                 cancelBtn.style.display = 'none';
+                const publishNowBtn = document.getElementById('publishNowBtn');
+                if (publishNowBtn) publishNowBtn.disabled = true;
 
                 // Базовые поля формы
                 // Генерируем уникальный ID загрузки:
@@ -3224,7 +3261,8 @@
                 formData.append('networkType', form.querySelector('[name="networkType"]').value);
                 formData.append('showDate', form.querySelector('[name="showDate"]').value);
                 formData.append('postId', form.querySelector('[name="postId"]').value);
-                
+                formData.append('publishNow', publishNow ? 'true' : 'false');
+
                 const botIdInput = form.querySelector('[name="botId"]');
                 if (botIdInput && botIdInput.value) {
                     formData.append('botId', botIdInput.value);
@@ -3441,6 +3479,9 @@
                 progressContainer.style.display = 'none';
                 submitBtn.disabled = false;
                 cancelBtn.style.display = 'inline-block';
+                const publishNowBtn = document.getElementById('publishNowBtn');
+                if (publishNowBtn) publishNowBtn.disabled = false;
+
                 if (isEditMode) {
                     deleteBtn.style.display = 'block';
                 }
@@ -4168,6 +4209,11 @@
                 }
             }
 
+            function publishPostNow() {
+                if (isUploading) return;
+                if (!confirm("Опубликовать этот пост прямо сейчас во все выбранные (ещё не вышедшие) соцсети?")) return;
+                submitFormWithProgress(true);
+            }
 
         </script>
 }
