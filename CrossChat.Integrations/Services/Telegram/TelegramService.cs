@@ -35,7 +35,13 @@ namespace CrossChat.Integrations.Services.Telegram
 				UpdateType.ChatBoost,           // Бусты и голоса за канал
 				UpdateType.MessageReaction,     // Платные реакции (Stars)
 				UpdateType.MessageReactionCount,
-				UpdateType.PurchasedPaidMedia   // Покупка платных медиа
+				UpdateType.PurchasedPaidMedia ,  // Покупка платных медиа
+
+				// === РЕЖИМ СЕКРЕТАРЯ (АВТОМАТИЗАЦИЯ ЧАТОВ В ПРОФИЛЕ) ===
+				UpdateType.BusinessConnection,
+				UpdateType.BusinessMessage,
+				UpdateType.EditedBusinessMessage,
+				UpdateType.DeletedBusinessMessages
 			};
 		}
 

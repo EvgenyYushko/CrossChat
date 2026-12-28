@@ -23,7 +23,10 @@ namespace CrossChat.Data.Entities
 		public List<BlueSkySettings> BlueSkySettingsList { get; set; } = new();
 		public List<YouTubeSettings> YouTubeSettingsList { get; set; } = new();
 
+		public List<TelegramSecretarySettings> TelegramSecretarySettingsList { get; set; } = new();
+
 		// Настройки персонального ИИ-голоса профиля
 		public virtual ProfileVoiceSetting? VoiceSetting { get; set; }
+
 	}
 }

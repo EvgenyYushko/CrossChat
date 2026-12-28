@@ -1337,6 +1337,60 @@ namespace CrossChat.Data.Migrations
                     b.ToTable("TelegramChannelSettings");
                 });
 
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramSecretarySettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BusinessConnectionId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<bool>("CanReply")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("FullName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ProfileId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProfilePictureUrl")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SystemPrompt")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("TelegramUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Username")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("TelegramSecretarySettings");
+                });
+
             modelBuilder.Entity("CrossChat.Data.Entities.TelegramSettings", b =>
                 {
                     b.Property<int>("UserId")
@@ -2042,6 +2096,25 @@ namespace CrossChat.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("CrossChat.Data.Entities.TelegramSecretarySettings", b =>
+                {
+                    b.HasOne("CrossChat.Data.Entities.Profile", "Profile")
+                        .WithMany("TelegramSecretarySettingsList")
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CrossChat.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Profile");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("CrossChat.Data.Entities.TelegramSettings", b =>
                 {
                     b.HasOne("CrossChat.Data.Entities.Profile", "Profile")
@@ -2209,6 +2282,8 @@ namespace CrossChat.Data.Migrations
                     b.Navigation("InstagramSettingsList");
 
                     b.Navigation("TelegramChannelSettingsList");
+
+                    b.Navigation("TelegramSecretarySettingsList");
 
                     b.Navigation("TelegramSettings");
 

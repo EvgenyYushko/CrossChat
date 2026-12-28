@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CrossChat.Data;
 using CrossChat.Data.Entities;
 using CrossChat.Helpers;
@@ -181,6 +182,33 @@ namespace CrossChat.Controllers
 							// Если код устарел (прошло больше 15 минут)
 							await SendBotMessageAsync(tgUserId,
 								"⚠️ <b>Ссылка привязки устарела или недействительна.</b>\n\nПожалуйста, сгенерируйте новую ссылку в личном кабинете на сайте.");
+							return Ok();
+						}
+					}
+
+					// В. Подготовка нового/купленного аккаунта к привязке в режиме Секретаря (/start sec_xxxx)
+					if (text.StartsWith("/start sec_"))
+					{
+						var code = text.Replace("/start sec_", "").Trim();
+						var redisDb = _redis.GetDatabase();
+						var payloadJson = await redisDb.StringGetAsync($"tg_sec_link:{code}");
+
+						if (payloadJson.HasValue)
+						{
+							// Сохраняем привязку на ID ИМЕННО ЭТОГО (купленного) Telegram-аккаунта (User.TelegramUserId НЕ трогаем!)
+							await redisDb.StringSetAsync($"tg_sec_ready:{tgUserId}", payloadJson.ToString(), TimeSpan.FromMinutes(30));
+							await redisDb.KeyDeleteAsync($"tg_sec_link:{code}");
+
+							await SendBotMessageAsync(tgUserId,
+								"✅ <b>Этот Telegram-аккаунт готов к подключению!</b>\n\n" +
+								"Теперь откройте на этом же аккаунте:\n" +
+								"<b>Настройки → Изм. → Автоматизация чатов</b> (или <i>Telegram Business → Чат-боты</i>) и добавьте <b>@cros_hub_bot</b>.");
+							return Ok();
+						}
+						else
+						{
+							await SendBotMessageAsync(tgUserId,
+								"⚠️ <b>Ссылка привязки Секретаря устарела или недействительна.</b>\n\nСгенерируйте новую на сайте CrossChat.");
 							return Ok();
 						}
 					}
@@ -1101,6 +1129,174 @@ namespace CrossChat.Controllers
 
 					await _telegramService.SendMessageToAdmin(adminMessage);
 					_logger.LogInformation($"[Telegram Paid Media] Пользователь {buyerDisplay} приобрел платный контент.");
+				}
+
+				// ===================================================================
+				// 10. СЦЕНАРИЙ: Подключение/обновление/отключение Секретаря (BusinessConnection)
+				// ===================================================================
+				if (update.Type == UpdateType.BusinessConnection && update.BusinessConnection != null)
+				{
+					var conn = update.BusinessConnection;
+					long tgAccountId = conn.User.Id;
+					bool canReply = conn.Rights?.CanReply ?? false;
+
+					var existing = await _db.TelegramSecretarySettings
+						.FirstOrDefaultAsync(s => s.TelegramUserId == tgAccountId);
+
+					if (existing != null)
+					{
+						existing.BusinessConnectionId = conn.IsEnabled ? conn.Id : null;
+						existing.IsActive = conn.IsEnabled;
+						existing.CanReply = canReply;
+						existing.Username = conn.User.Username ?? existing.Username;
+						existing.FullName = $"{conn.User.FirstName} {conn.User.LastName}".Trim();
+						await _db.SaveChangesAsync();
+
+						_logger.LogInformation("🤖 [TG Secretary] Подключение для @{User} ({Id}) обновлено: Enabled={En}, CanReply={Can}",
+							existing.Username, tgAccountId, conn.IsEnabled, canReply);
+						return Ok();
+					}
+
+					// Новый аккаунт: ищем в Redis по /start sec_xxxx
+					var redisDb = _redis.GetDatabase();
+					var readyJson = await redisDb.StringGetAsync($"tg_sec_ready:{tgAccountId}");
+
+					int ownerUserId = 0;
+					int targetProfileId = 0;
+
+					if (readyJson.HasValue)
+					{
+						try
+						{
+							using var doc = JsonDocument.Parse(readyJson.ToString());
+							ownerUserId = doc.RootElement.GetProperty("UserId").GetInt32();
+							targetProfileId = doc.RootElement.GetProperty("ProfileId").GetInt32();
+						}
+						catch { }
+					}
+					else
+					{
+						// Фоллбэк: если пользователь привязал свой же основной аккаунт с User.TelegramUserId
+						var ownerUser = await _db.Users.Include(u => u.Profile).FirstOrDefaultAsync(u => u.TelegramUserId == tgAccountId);
+						if (ownerUser != null && ownerUser.Profile.Any())
+						{
+							ownerUserId = ownerUser.Id;
+							targetProfileId = ownerUser.Profile.First().Id;
+						}
+					}
+
+					if (ownerUserId > 0 && targetProfileId > 0)
+					{
+						var newSec = new TelegramSecretarySettings
+						{
+							UserId = ownerUserId,
+							ProfileId = targetProfileId,
+							BusinessConnectionId = conn.Id,
+							TelegramUserId = tgAccountId,
+							Username = conn.User.Username,
+							FullName = $"{conn.User.FirstName} {conn.User.LastName}".Trim(),
+							IsActive = conn.IsEnabled,
+							CanReply = canReply
+						};
+
+						_db.TelegramSecretarySettings.Add(newSec);
+						await _db.SaveChangesAsync();
+						await redisDb.KeyDeleteAsync($"tg_sec_ready:{tgAccountId}");
+
+						await SendBotMessageAsync(conn.UserChatId,
+							$"✅ <b>Секретарь успешно подключён к профилю CrossChat!</b>\n\nНастройте промпт и включайте/выключайте ответы в личном кабинете.");
+
+						_logger.LogInformation("🎉 [TG Secretary] Создан новый секретарь для @{User} (ProfileId={ProfileId})",
+							newSec.Username ?? tgAccountId.ToString(), targetProfileId);
+					}
+					else
+					{
+						await SendBotMessageAsync(conn.UserChatId,
+							"⚠️ <b>Не найдена привязка к профилю CrossChat.</b>\n\nСначала откройте профиль на сайте → нажмите «+» у «Telegram (Секретарь в ЛС)» → перейдите по ссылке Шага 1.");
+					}
+
+					return Ok();
+				}
+
+				// ===================================================================
+				// 11. СЦЕНАРИЙ: Сообщения в личку через Секретаря (BusinessMessage)
+				// ===================================================================
+				if (update.Type == UpdateType.BusinessMessage && update.BusinessMessage != null)
+				{
+					var msg = update.BusinessMessage;
+					if (string.IsNullOrEmpty(msg.BusinessConnectionId) || msg.From == null || msg.From.IsBot)
+						return Ok();
+
+					var sec = await _db.TelegramSecretarySettings
+						.AsNoTracking()
+						.FirstOrDefaultAsync(s => s.BusinessConnectionId == msg.BusinessConnectionId);
+
+					if (sec == null) return Ok();
+
+					string incomingText = !string.IsNullOrWhiteSpace(msg.Text) ? msg.Text.Trim()
+						: !string.IsNullOrWhiteSpace(msg.Caption) ? msg.Caption.Trim()
+						: msg.Photo != null ? "[User sent a photo]"
+						: msg.Voice != null ? "[User sent a voice message]"
+						: msg.Video != null ? "[User sent a video]"
+						: "[Attachment]";
+
+					long chatId = msg.Chat.Id;
+					var redisDb = _redis.GetDatabase();
+					var historyKey = $"tg_sec:history:{sec.Id}:{chatId}";
+
+					// Если сообщение написал сам владелец аккаунта с телефона — пауза ИИ на 2 часа!
+					if (msg.From.Id == sec.TelegramUserId)
+					{
+						await redisDb.ListRightPushAsync(historyKey, JsonSerializer.Serialize(new CrossChat.Integrations.Models.AiRequest
+						{
+							Role = "model",
+							Text = incomingText
+						}));
+						await redisDb.ListTrimAsync(historyKey, -16, -1);
+						await redisDb.KeyExpireAsync(historyKey, TimeSpan.FromDays(7));
+
+						await redisDb.StringSetAsync($"tg_sec:human_pause:{sec.Id}:{chatId}", "1", TimeSpan.FromHours(2));
+						_logger.LogInformation("[TG Secretary] 👤 Владелец ответил вручную в чате {ChatId}. ИИ на паузе 2ч.", chatId);
+						return Ok();
+					}
+
+					if (!sec.IsActive || !sec.CanReply) return Ok();
+
+					string senderName = !string.IsNullOrEmpty(msg.From.Username)
+						? $"@{msg.From.Username}"
+						: $"{msg.From.FirstName} {msg.From.LastName}".Trim();
+
+					await redisDb.ListRightPushAsync(historyKey, JsonSerializer.Serialize(new CrossChat.Integrations.Models.AiRequest
+					{
+						Role = "user",
+						Text = incomingText
+					}));
+					await redisDb.ListTrimAsync(historyKey, -16, -1);
+					await redisDb.KeyExpireAsync(historyKey, TimeSpan.FromDays(7));
+
+					int delaySeconds = 20;
+					var targetTimeKey = $"debounce:target_time:tg_sec:{sec.Id}:{chatId}";
+					var activeTimerKey = $"debounce:timer_active:tg_sec:{sec.Id}:{chatId}";
+
+					await redisDb.StringSetAsync(targetTimeKey, DateTime.UtcNow.AddSeconds(delaySeconds).Ticks.ToString(), TimeSpan.FromMinutes(10));
+					bool isFirst = await redisDb.StringSetAsync(activeTimerKey, "1", TimeSpan.FromMinutes(10), When.NotExists);
+
+					if (isFirst)
+					{
+						await _messageScheduler.SchedulePublish(
+							DateTime.UtcNow.AddSeconds(delaySeconds),
+							new TelegramSecretaryReplyCommand
+							{
+								SecretarySettingsId = sec.Id,
+								BusinessConnectionId = msg.BusinessConnectionId,
+								ChatId = chatId,
+								SenderName = senderName
+							});
+
+						_logger.LogInformation("[TG Secretary] ⏳ Входящее от {User} в чате {ChatId} (дебаунс {Sec}с).", senderName, chatId, delaySeconds);
+					}
+
+					return Ok();
 				}
 			}
 			catch (Exception ex)

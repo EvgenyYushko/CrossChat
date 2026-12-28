@@ -47,7 +47,7 @@ namespace CrossChat.Worker
 			x.AddConsumer<YouTubePublishConsumer>(typeof(YouTubePublishDefinition));
 
 			x.AddConsumer<TelegramGroupReactionConsumer>(typeof(TelegramGroupReactionDefinition));
-
+			x.AddConsumer<TelegramSecretaryReplyConsumer>(typeof(TelegramSecretaryReplyDefinition));
 			x.AddConsumersFromNamespaceContaining<WebhookConsumer>();
 
 			x.AddConsumer<TelegramChannelDmReplyConsumer>(typeof(TelegramChannelDmReplyDefinition));

@@ -65,6 +65,7 @@ namespace CrossChat.Controllers
 				.Include(p => p.TelegramChannelSettingsList)
 				.Include(p => p.BlueSkySettingsList)
 				.Include(p => p.YouTubeSettingsList)
+				.Include(p => p.TelegramSecretarySettingsList)
 				.FirstOrDefaultAsync(p => p.Id == profileId && p.UserId == userId);
 
 			// Если профиль не найден или чужой — 404 или редирект

@@ -53,6 +53,8 @@ namespace CrossChat.Data
 		public DbSet<TelegramChannelMediaItem> TelegramChannelMediaItems { get; set; }
 		public DbSet<TelegramChannelSentMedia> TelegramChannelSentMedias { get; set; }
 
+		public DbSet<TelegramSecretarySettings> TelegramSecretarySettings { get; set; }
+
 		protected override void OnModelCreating(ModelBuilder modelBuilder)
 		{
 			base.OnModelCreating(modelBuilder);
