@@ -858,6 +858,67 @@
 
     <br/>   
 
+    <!-- Карточка Telegram Секретарь (Личный профиль) -->
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
+            <div style="display:flex; align-items:center;">
+                <div class="service-icon icon-tg">
+                    <svg viewBox="0 0 24 24" style="margin-left:-2px;"><path d="M20.665 3.717l-17.73 6.837c-1.21.486-1.203 1.161-.222 1.462l4.552 1.42 10.532-6.645c.498-.303.953-.14.579.192l-8.533 7.701h-.002l.002.001-.314 4.692c.46 0 .663-.211.921-.46l2.211-2.15 4.599 3.397c.848.467 1.457.227 1.668-.785l3.019-14.228c.309-1.239-.473-1.8-1.282-1.441z" /></svg>
+                </div>
+                <h3 style="margin:0; font-size:1.2rem;">Telegram (Секретарь в ЛС)</h3>
+            </div>
+
+            <a href="/telegram-secretary?profileId=@Model.Id" style="width:38px; height:38px; border-radius:50%; background:linear-gradient(135deg, #10b981, #059669); display:flex; align-items:center; justify-content:center; text-decoration:none; animation: pulse-plus 2s infinite; flex-shrink:0;" title="Подключить личный аккаунт (Секретарь)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+            </a>
+        </div>
+
+        @if (Model.TelegramSecretarySettingsList != null && Model.TelegramSecretarySettingsList.Any())
+        {
+            @foreach (var sec in Model.TelegramSecretarySettingsList)
+            {
+                <a href="/telegram-secretary?botId=@sec.Id" class="bot-link-wrapper">
+                    <div class="card" style="margin-bottom: 15px; background: rgba(255,255,255,0.02); padding: 1.2rem;">
+                        <div style="display: flex; align-items: center; gap: 15px;">
+                            @if (!string.IsNullOrEmpty(sec.ProfilePictureUrl))
+                            {
+                                <img src="@sec.ProfilePictureUrl" style="width: 48px; height: 48px; border-radius: 50%; border: 2px solid #2AABEE; object-fit: cover;">
+                            }
+                            else
+                            {
+                                <div style="width: 48px; height: 48px; border-radius: 50%; background: #2AABEE; display:flex; align-items:center; justify-content:center; color: white; font-size: 1.2rem;">👤</div>
+                            }
+                            <div style="flex-grow: 1;">
+                                <div style="font-weight:700; font-size: 1.05rem; color: var(--text-main);">
+                                    @(sec.FullName ?? sec.Username ?? sec.TelegramUserId.ToString())
+                                </div>
+                                <div style="font-size:0.85rem; margin-top:2px;">
+                                    @if (sec.IsActive && sec.CanReply && !string.IsNullOrEmpty(sec.BusinessConnectionId))
+                                    {
+                                        <span style="color:#10b981;">● Секретарь активен</span>
+                                    }
+                                    else
+                                    {
+                                        <span style="color:#fbbf24;">⚠️ На паузе / нет прав</span>
+                                    }
+                                </div>
+                            </div>
+                            <div style="opacity: 0.3; color: var(--text-main);">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="9 18 15 12 9 6"></polyline>
+                                </svg>
+                            </div>
+                        </div>
+                    </div>
+                </a>
+            }
+        }
+    </div>
+    <br />
+
     <!-- Карточка Telegram Каналы -->
     <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
