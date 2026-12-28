@@ -11,7 +11,7 @@ using CrossChat.Integrations.Services;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
-using Telegram.Bot; 
+using Telegram.Bot;
 using Telegram.Bot.Types;
 
 namespace CrossChat.Services
@@ -355,6 +355,20 @@ namespace CrossChat.Services
 						chatId: channel.DirectMessagesChatId.Value,
 						text: text,
 						directMessagesTopicId: topicId);
+				}
+				else if ((NetworkType)conv.NetworkType == NetworkType.TelegramSecretary)
+				{
+					var sec = await _db.TelegramSecretarySettings.FindAsync(conv.BotId);
+					if (sec == null || string.IsNullOrEmpty(sec.BusinessConnectionId))
+						throw new Exception("Подключение Telegram Секретаря не найдено или отключено");
+
+					if (!long.TryParse(conv.ExternalUserId, out long chatId))
+						throw new Exception("ChatId для ответа в Telegram отсутствует");
+
+					await _telegramBotClient.SendMessage(
+						chatId: chatId,
+						text: text,
+						businessConnectionId: sec.BusinessConnectionId);
 				}
 
 				// ===================================================================
@@ -876,6 +890,16 @@ namespace CrossChat.Services
 						if (tgChannel != null) botId = tgChannel.Id;
 					}
 				}
+				else if (networkType == (int)NetworkType.TelegramSecretary)
+				{
+					if (int.TryParse(businessAccountId, out int secId))
+					{
+						var tgSec = await _db.TelegramSecretarySettings
+							.AsNoTracking()
+							.FirstOrDefaultAsync(s => s.Id == secId);
+						if (tgSec != null) botId = tgSec.Id;
+					}
+				}
 
 				if (botId == 0) return false;
 
@@ -1371,7 +1395,8 @@ namespace CrossChat.Services
 				}
 				else if (mediaType == "audio")
 				{
-					if ((NetworkType)conv.NetworkType == NetworkType.TelegramChannel)
+					if ((NetworkType)conv.NetworkType == NetworkType.TelegramChannel ||
+						(NetworkType)conv.NetworkType == NetworkType.TelegramSecretary)
 					{
 						byte[] rawAudioBytes = await File.ReadAllBytesAsync(localPath);
 						byte[] oggBytes = await VideoService.ConvertToTelegramVoiceOggAsync(rawAudioBytes);
@@ -1451,6 +1476,39 @@ namespace CrossChat.Services
 							chatId: channel.DirectMessagesChatId.Value,
 							photo: InputFile.FromStream(fileStream, Path.GetFileName(localPath)),
 							directMessagesTopicId: topicId);
+					}
+				}
+				else if ((NetworkType)conv.NetworkType == NetworkType.TelegramSecretary)
+				{
+					var sec = await _db.TelegramSecretarySettings.FindAsync(conv.BotId);
+					if (sec == null || string.IsNullOrEmpty(sec.BusinessConnectionId))
+						return (false, "Подключение Telegram Секретаря не найдено или отключено");
+
+					if (!long.TryParse(conv.ExternalUserId, out long chatId))
+						return (false, "ChatId для ответа в Telegram отсутствует");
+
+					using var fileStream = File.OpenRead(localPath);
+					if (mediaType == "audio")
+					{
+						await _telegramBotClient.SendVoice(
+							chatId: chatId,
+							voice: InputFile.FromStream(fileStream, "voice.ogg"),
+							businessConnectionId: sec.BusinessConnectionId);
+					}
+					else if (mediaType == "video")
+					{
+						await _telegramBotClient.SendVideo(
+							chatId: chatId,
+							video: InputFile.FromStream(fileStream, Path.GetFileName(localPath)),
+							supportsStreaming: true,
+							businessConnectionId: sec.BusinessConnectionId);
+					}
+					else
+					{
+						await _telegramBotClient.SendPhoto(
+							chatId: chatId,
+							photo: InputFile.FromStream(fileStream, Path.GetFileName(localPath)),
+							businessConnectionId: sec.BusinessConnectionId);
 					}
 				}
 

@@ -75,10 +75,10 @@ namespace CrossChat.Controllers
 			{
 				if (network == "TELEGRAM")
 				{
-					// Telegram у нас разбит на 3 типа: Public (4), Private (5), Channel (6)
 					query = query.Where(c => c.NetworkType == (int)NetworkType.TelegramPublic ||
 											 c.NetworkType == (int)NetworkType.TelegramPrivate ||
-											 c.NetworkType == (int)NetworkType.TelegramChannel);
+											 c.NetworkType == (int)NetworkType.TelegramChannel ||
+											 c.NetworkType == (int)NetworkType.TelegramSecretary);
 				}
 				else
 				{

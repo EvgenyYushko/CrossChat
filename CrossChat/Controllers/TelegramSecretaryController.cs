@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using CrossChat.Data;
 using CrossChat.Data.Entities;
+using CrossChat.Integrations.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -104,6 +105,7 @@ namespace CrossChat.Controllers
 
 			if (settings != null)
 			{
+				await CleanupLinkedInboxAsync(NetworkType.TelegramSecretary, botId);
 				int backProfileId = settings.ProfileId;
 				_db.TelegramSecretarySettings.Remove(settings);
 				await _db.SaveChangesAsync();

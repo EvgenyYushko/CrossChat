@@ -51,6 +51,8 @@ namespace CrossChat.Integrations.Enums
 		/// </summary>
 		Threads,
 
-		YouTube 
+		YouTube,
+
+		TelegramSecretary 
 	}
 }

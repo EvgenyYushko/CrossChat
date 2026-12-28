@@ -354,7 +354,7 @@ namespace CrossChat.Controllers
 
 					// 4. Входящее от подписчика -> пушим в Инбокс мгновенно (даже если автоответ ИИ выключен!)
 					await _inboxService.SaveIncomingMessageAsync(conv.Id, externalMsgId, incomingText, mediaUrlForInbox, tgMediaType);
-					
+
 					if (!channel.IsActive || !channel.IsDirectMessagesEnabled)
 						return Ok();
 
@@ -1219,7 +1219,7 @@ namespace CrossChat.Controllers
 				}
 
 				// ===================================================================
-				// 11. СЦЕНАРИЙ: Сообщения в личку через Секретаря (BusinessMessage)
+				// 11. СЦЕНАРИЙ: Сообщения в личку через Секретаря (Инбокс + ИИ)
 				// ===================================================================
 				if (update.Type == UpdateType.BusinessMessage && update.BusinessMessage != null)
 				{
@@ -1233,48 +1233,87 @@ namespace CrossChat.Controllers
 
 					if (sec == null) return Ok();
 
+					string? tgFileId = null;
+					string? tgMediaType = null;
+
+					if (msg.Photo != null && msg.Photo.Length > 0)
+					{
+						tgFileId = msg.Photo[^1].FileId;
+						tgMediaType = "image";
+					}
+					else if (msg.Video != null)
+					{
+						tgFileId = msg.Video.FileId;
+						tgMediaType = "video";
+					}
+					else if (msg.VideoNote != null)
+					{
+						tgFileId = msg.VideoNote.FileId;
+						tgMediaType = "video";
+					}
+					else if (msg.Voice != null)
+					{
+						tgFileId = msg.Voice.FileId;
+						tgMediaType = "audio";
+					}
+					else if (msg.Audio != null)
+					{
+						tgFileId = msg.Audio.FileId;
+						tgMediaType = "audio";
+					}
+
+					string? mediaUrlForInbox = !string.IsNullOrEmpty(tgFileId) ? $"tg_file:{tgFileId}" : null;
+
 					string incomingText = !string.IsNullOrWhiteSpace(msg.Text) ? msg.Text.Trim()
 						: !string.IsNullOrWhiteSpace(msg.Caption) ? msg.Caption.Trim()
-						: msg.Photo != null ? "[User sent a photo]"
-						: msg.Voice != null ? "[User sent a voice message]"
-						: msg.Video != null ? "[User sent a video]"
-						: "[Attachment]";
+						: tgMediaType == "image" ? "📷 Фотография"
+						: tgMediaType == "audio" ? "🎙️ Голосовое сообщение"
+						: tgMediaType == "video" ? "🎬 Видеозапись"
+						: msg.Sticker != null ? "[Стикер]"
+						: "[Вложение]";
 
 					long chatId = msg.Chat.Id;
-					var redisDb = _redis.GetDatabase();
-					var historyKey = $"tg_sec:history:{sec.Id}:{chatId}";
+					string externalUserId = chatId.ToString();
+					string externalMsgId = $"tg_sec:{sec.Id}:{msg.MessageId}";
 
-					// Если сообщение написал сам владелец аккаунта с телефона — пауза ИИ на 2 часа!
+					// Имя и username берём строго из msg.Chat (это всегда собеседник, даже если первым ответил владелец)
+					string? clientUsername = msg.Chat.Username;
+					string displayName = !string.IsNullOrWhiteSpace($"{msg.Chat.FirstName} {msg.Chat.LastName}".Trim())
+						? $"{msg.Chat.FirstName} {msg.Chat.LastName}".Trim()
+						: (!string.IsNullOrEmpty(clientUsername) ? $"@{clientUsername}" : $"User {chatId}");
+
+					var conv = await _inboxService.GetOrCreateConversationAsync(
+						sec.ProfileId,
+						(int)NetworkType.TelegramSecretary,
+						sec.Id,
+						externalUserId,
+						clientUsername,
+						displayName,
+						null);
+
+					// Если написал сам владелец аккаунта с телефона -> пишем в Инбокс + пауза ИИ на 2 часа!
 					if (msg.From.Id == sec.TelegramUserId)
 					{
-						await redisDb.ListRightPushAsync(historyKey, JsonSerializer.Serialize(new CrossChat.Integrations.Models.AiRequest
-						{
-							Role = "model",
-							Text = incomingText
-						}));
-						await redisDb.ListTrimAsync(historyKey, -16, -1);
-						await redisDb.KeyExpireAsync(historyKey, TimeSpan.FromDays(7));
+						await _inboxService.SaveEchoMessageAsync(
+							(int)NetworkType.TelegramSecretary,
+							sec.Id.ToString(),
+							externalUserId,
+							externalMsgId,
+							incomingText,
+							mediaUrlForInbox,
+							tgMediaType);
 
-						await redisDb.StringSetAsync($"tg_sec:human_pause:{sec.Id}:{chatId}", "1", TimeSpan.FromHours(2));
-						_logger.LogInformation("[TG Secretary] 👤 Владелец ответил вручную в чате {ChatId}. ИИ на паузе 2ч.", chatId);
+						_logger.LogInformation("[TG Secretary] 👤 Ответ владельца с телефона сохранён в Инбокс #{ConvId}. ИИ на паузе 2ч.", conv.Id);
 						return Ok();
 					}
 
+					// Входящее от собеседника -> всегда сохраняем в Инбокс и пушим в браузер!
+					await _inboxService.SaveIncomingMessageAsync(conv.Id, externalMsgId, incomingText, mediaUrlForInbox, tgMediaType);
+
 					if (!sec.IsActive || !sec.CanReply) return Ok();
 
-					string senderName = !string.IsNullOrEmpty(msg.From.Username)
-						? $"@{msg.From.Username}"
-						: $"{msg.From.FirstName} {msg.From.LastName}".Trim();
-
-					await redisDb.ListRightPushAsync(historyKey, JsonSerializer.Serialize(new CrossChat.Integrations.Models.AiRequest
-					{
-						Role = "user",
-						Text = incomingText
-					}));
-					await redisDb.ListTrimAsync(historyKey, -16, -1);
-					await redisDb.KeyExpireAsync(historyKey, TimeSpan.FromDays(7));
-
-					int delaySeconds = 20;
+					int delaySeconds = Random.Shared.Next(18, 31); // Естественный разброс 18–30 сек
+					var redisDb = _redis.GetDatabase();
 					var targetTimeKey = $"debounce:target_time:tg_sec:{sec.Id}:{chatId}";
 					var activeTimerKey = $"debounce:timer_active:tg_sec:{sec.Id}:{chatId}";
 
@@ -1287,15 +1326,61 @@ namespace CrossChat.Controllers
 							DateTime.UtcNow.AddSeconds(delaySeconds),
 							new TelegramSecretaryReplyCommand
 							{
+								ConversationId = conv.Id,
 								SecretarySettingsId = sec.Id,
 								BusinessConnectionId = msg.BusinessConnectionId,
 								ChatId = chatId,
-								SenderName = senderName
+								SenderName = displayName,
+								TriggerMessageId = msg.MessageId
 							});
 
-						_logger.LogInformation("[TG Secretary] ⏳ Входящее от {User} в чате {ChatId} (дебаунс {Sec}с).", senderName, chatId, delaySeconds);
+						_logger.LogInformation("[TG Secretary] ⏳ Входящее от {User} в чате {ChatId} (дебаунс {Sec}с).", displayName, chatId, delaySeconds);
 					}
 
+					return Ok();
+				}
+
+				// ===================================================================
+				// 12. СЦЕНАРИЙ: Редактирование и удаление сообщений в личке Секретаря
+				// ===================================================================
+				if (update.Type == UpdateType.EditedBusinessMessage && update.EditedBusinessMessage != null)
+				{
+					var edited = update.EditedBusinessMessage;
+					if (!string.IsNullOrEmpty(edited.BusinessConnectionId))
+					{
+						var sec = await _db.TelegramSecretarySettings
+							.AsNoTracking()
+							.FirstOrDefaultAsync(s => s.BusinessConnectionId == edited.BusinessConnectionId);
+
+						string? newText = edited.Text ?? edited.Caption;
+						if (sec != null && !string.IsNullOrWhiteSpace(newText))
+						{
+							string extMsgId = $"tg_sec:{sec.Id}:{edited.MessageId}";
+							await _db.InboxMessages
+								.Where(m => m.ExternalMessageId == extMsgId)
+								.ExecuteUpdateAsync(s => s.SetProperty(m => m.Text, newText.Trim()));
+						}
+					}
+					return Ok();
+				}
+
+				if (update.Type == UpdateType.DeletedBusinessMessages && update.DeletedBusinessMessages != null)
+				{
+					var deleted = update.DeletedBusinessMessages;
+					if (!string.IsNullOrEmpty(deleted.BusinessConnectionId))
+					{
+						var sec = await _db.TelegramSecretarySettings
+							.AsNoTracking()
+							.FirstOrDefaultAsync(s => s.BusinessConnectionId == deleted.BusinessConnectionId);
+
+						if (sec != null && deleted.MessageIds != null)
+						{
+							foreach (var delMsgId in deleted.MessageIds)
+							{
+								await _inboxService.DeleteMessageByExternalIdAsync($"tg_sec:{sec.Id}:{delMsgId}");
+							}
+						}
+					}
 					return Ok();
 				}
 			}
